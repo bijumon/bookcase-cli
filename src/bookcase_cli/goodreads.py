@@ -155,6 +155,7 @@ def _isbn10_from_13(value: str) -> str | None:
     digit = (11 - check % 11) % 11
     return base + ("X" if digit == 10 else str(digit))
 
+
 def _match(connection: sqlite3.Connection, row: dict[str, Any]) -> tuple[int | None, str | None]:
     external = connection.execute(
         "SELECT work_id FROM external_ids WHERE source='goodreads' AND external_id=?",
@@ -261,7 +262,12 @@ def apply_goodreads(db_path: str | Path, path: str | Path) -> dict[str, Any]:
             else:
                 existing = con.execute("SELECT * FROM works WHERE id=?", (work_id,)).fetchone()
                 metadata = json.loads(existing["metadata_json"] or "{}")
-                goodreads_metadata = metadata.setdefault("goodreads", {})
+                if not isinstance(metadata, dict):
+                    metadata = {"source_metadata": metadata}
+                goodreads_metadata = metadata.get("goodreads")
+                if not isinstance(goodreads_metadata, dict):
+                    goodreads_metadata = {}
+                    metadata["goodreads"] = goodreads_metadata
                 for key, value in row["metadata"]["goodreads"].items():
                     if goodreads_metadata.get(key) in (None, "", [], {}):
                         goodreads_metadata[key] = value
