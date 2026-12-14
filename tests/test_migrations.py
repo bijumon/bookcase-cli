@@ -93,4 +93,4 @@ def test_v3_database_migrates_to_v4(tmp_path):
         assert migrated.execute("PRAGMA user_version").fetchone()[0] == 5
         assert migrated.execute("SELECT title FROM works WHERE id=5").fetchone() == ("Migration Book",)
         tables = {row[0] for row in migrated.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        assert {"loans", "cover_cache"} <= tables
+        assert {"loans", "cover_cache", "external_ids"} <= tables
