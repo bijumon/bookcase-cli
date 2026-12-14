@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "bookcase-cli"
-version = "0.2.0"
+version = "0.3.0"
 description = "A local-first command-line book collection manager powered by Shelf Bookinfo"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -47,3 +47,4 @@ ignore = ["E501"]
 [tool.hatch.build.targets.wheel.force-include]
 "src/bookcase_cli/schema.sql" = "bookcase_cli/schema.sql"
 "src/bookcase_cli/migrations/002_reading_management.sql" = "bookcase_cli/migrations/002_reading_management.sql"
+"src/bookcase_cli/migrations/003_book_discovery.sql" = "bookcase_cli/migrations/003_book_discovery.sql"

@@ -116,4 +116,14 @@ CREATE TABLE IF NOT EXISTS wishlist (
 );
 CREATE INDEX IF NOT EXISTS wishlist_priority_idx ON wishlist(priority, created_at);
 
-PRAGMA user_version = 2;
+CREATE TABLE IF NOT EXISTS series (
+ id INTEGER PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS work_series (
+ work_id INTEGER NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+ series_id INTEGER NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+ position INTEGER, PRIMARY KEY(work_id,series_id)
+);
+CREATE INDEX IF NOT EXISTS work_series_series_id_idx ON work_series(series_id);
+PRAGMA user_version = 3;

@@ -9,7 +9,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def default_database_path() -> Path:
@@ -48,6 +48,12 @@ def initialize(path: str | Path) -> Path:
         if version == 1:
             migration = files("bookcase_cli").joinpath(
                 "migrations", "002_reading_management.sql"
+            ).read_text(encoding="utf-8")
+            connection.executescript(migration)
+            version = 2
+        if version == 2:
+            migration = files("bookcase_cli").joinpath(
+                "migrations", "003_book_discovery.sql"
             ).read_text(encoding="utf-8")
             connection.executescript(migration)
     return db_path

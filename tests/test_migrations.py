@@ -32,7 +32,7 @@ def test_v1_database_migrates_without_losing_collection(tmp_path):
 
     initialize(path)
     with sqlite3.connect(path) as migrated:
-        assert migrated.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert migrated.execute("PRAGMA user_version").fetchone()[0] == 3
         assert migrated.execute(
             "SELECT title, reading_status FROM works WHERE id=4"
         ).fetchone() == ("Legacy Book", "unread")
@@ -42,4 +42,34 @@ def test_v1_database_migrates_without_losing_collection(tmp_path):
         tables = {
             row[0] for row in migrated.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
-        assert {"genres", "work_genres", "reading_log"} <= tables
+        assert {"genres", "work_genres", "reading_log", "series", "work_series"} <= tables
+
+
+
+def test_v2_database_migrates_to_v3(tmp_path):
+    path = tmp_path / "v2.sqlite3"
+    with sqlite3.connect(path) as connection:
+        connection.executescript(
+            """
+            CREATE TABLE works (
+                id INTEGER PRIMARY KEY,
+                title TEXT NOT NULL
+            );
+            INSERT INTO works (id, title) VALUES (12, 'Version Two Book');
+            PRAGMA user_version = 2;
+            """
+        )
+
+    initialize(path)
+    with sqlite3.connect(path) as migrated:
+        assert migrated.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert migrated.execute("SELECT title FROM works WHERE id=12").fetchone() == (
+            "Version Two Book",
+        )
+        tables = {
+            row[0]
+            for row in migrated.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
+        assert {"series", "work_series"} <= tables

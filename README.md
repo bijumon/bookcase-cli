@@ -29,6 +29,15 @@ records works offline.
 Version 0.2 intentionally does not include CSV import/export, barcode scanning, lending, recommendations,
 or cover downloads.
 
+### Version 0.3 — Book discovery
+
+- Manage named series and optional sequence numbers for owned works.
+- Find similar books through Shelf searches using an owned book's genres or authors.
+- Search an author's bibliography.
+- Get recommendations based on common authors and genres in your owned collection; already-owned works are excluded.
+
+Series are curated locally. Catalogue discovery requires network access; recommendations are heuristic catalogue searches, not personalized machine-learning predictions.
+
 ## Requirements
 
 - Python 3.11 or newer
@@ -157,6 +166,21 @@ uv run bookcase genre remove 1 "Space Opera"
 Removing a genre removes its association from that work. A later Shelf metadata refresh can restore
 a Shelf-sourced tag; personal genre associations are otherwise kept separate from imported tags.
 
+### Book discovery
+
+```bash
+uv run bookcase series add 1 "The Expanse" --position 1
+uv run bookcase series list
+uv run bookcase series list --name "The Expanse"
+uv run bookcase series remove 1 "The Expanse"
+
+uv run bookcase similar 1 --limit 10
+uv run bookcase bibliography "Ursula K. Le Guin"
+uv run bookcase recommend --limit 10
+```
+
+Series associations are attached to works, so all physical copies share membership.
+
 ### Statistics and wishlist
 
 ```bash
@@ -182,7 +206,7 @@ Wishlist priorities range from 1 (highest) to 5 (lowest). Prices are stored as i
 - `copies`: individual physical copies and user-maintained ownership details.
 - `genres` / `work_genres`: imported Shelf tags and user-managed genre associations.
 - `reading_log`: dated reading sessions, status, rating, and review; supports rereads.
-- `wishlist`: desired works/editions, priority, and notes.
+- `wishlist`: desired works/editions, priority, and notes.\n- `series` / `work_series`: local series names, work membership, and optional sequence order.
 
 A work can have many editions, and an edition can have many physical copies. ISBNs are unique when
 present, but an edition without an ISBN can still be stored. Removing an owned copy does not delete
