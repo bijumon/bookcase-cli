@@ -49,6 +49,8 @@ def test_goodreads_preview_and_apply_are_repeatable(db_path, tmp_path):
 
     result = apply_goodreads(db_path, path)
     assert result["new"] == 1
+    assert result["records"] == 1
+    assert result["counts"]["new"] == 1
     with database(db_path) as con:
         assert con.execute("SELECT COUNT(*) FROM works").fetchone()[0] == 1
         assert con.execute("SELECT COUNT(*) FROM copies").fetchone()[0] == 0
