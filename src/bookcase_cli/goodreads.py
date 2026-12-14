@@ -80,6 +80,7 @@ def _parse_row(row: dict[str, str], line: int) -> dict[str, Any]:
         book_id = _cell(row.get("Book Id"))
         title = _cell(row.get("Title"))
         author = _cell(row.get("Author"))
+        author_sort = _cell(row.get("Author l-f"))
         if not book_id or not book_id.isdigit():
             raise ValueError("Book Id is required and must be numeric")
         if not title:
@@ -102,7 +103,7 @@ def _parse_row(row: dict[str, str], line: int) -> dict[str, Any]:
         read_count = _integer(row.get("Read Count"), "Read Count")
         owned_copies = _integer(row.get("Owned Copies"), "Owned Copies")
         metadata = {"goodreads": {
-            "date_added": date_added, "shelves": shelves, "shelf_positions": positions,
+            "date_added": date_added, "author_sort": author_sort, "shelves": shelves, "shelf_positions": positions,
             "exclusive_shelf": exclusive, "spoiler": spoiler,
             "private_notes": private_notes, "read_count": read_count, "owned_copies": owned_copies,
             "rating": _rating(row.get("My Rating")), "review": _cell(row.get("My Review")),
