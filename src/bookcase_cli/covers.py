@@ -7,9 +7,9 @@ import ipaddress
 import mimetypes
 import os
 import urllib.request
-from urllib.request import HTTPRedirectHandler, build_opener
 from pathlib import Path
 from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, build_opener
 
 from bookcase_cli.database import database
 

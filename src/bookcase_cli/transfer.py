@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +12,7 @@ from bookcase_cli.database import database
 from bookcase_cli.repository import save_work
 
 JSON_TABLES = (
-    "works", "authors", "editions", "genres", "series",
+    "works", "external_ids", "authors", "editions", "genres", "series",
     "work_authors", "work_genres", "work_series", "copies",
     "reading_log", "wishlist", "loans",
 )
@@ -32,7 +32,7 @@ def export_json(db_path: str, path: str | Path) -> Path:
     payload: dict[str, Any] = {
         "format": "bookcase-cli",
         "format_version": 1,
-        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "exported_at": datetime.now(UTC).isoformat(),
         "tables": {},
     }
     with database(db_path) as con:

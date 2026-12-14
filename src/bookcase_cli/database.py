@@ -1,13 +1,14 @@
 """SQLite database setup, schema migrations, and connection helpers."""
 from __future__ import annotations
+
 import os
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
 from importlib.resources import files
 from pathlib import Path
-from typing import Iterator
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 def default_database_path() -> Path:
@@ -117,6 +118,12 @@ def initialize(path: str | Path) -> Path:
         if version == 3:
             migration = files("bookcase_cli").joinpath(
                 "migrations", "004_collection_utilities.sql"
+            ).read_text(encoding="utf-8")
+            connection.executescript(migration)
+            version = 4
+        if version == 4:
+            migration = files("bookcase_cli").joinpath(
+                "migrations", "005_external_ids.sql"
             ).read_text(encoding="utf-8")
             connection.executescript(migration)
         _ensure_fts5(connection)

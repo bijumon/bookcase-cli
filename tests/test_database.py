@@ -7,7 +7,7 @@ def test_initialize_creates_schema_and_is_idempotent(db_path):
     initialize(db_path)
     initialize(db_path)
     with sqlite3.connect(db_path) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 5
         tables = {
             row[0]
             for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
@@ -15,6 +15,7 @@ def test_initialize_creates_schema_and_is_idempotent(db_path):
     assert {
         "works", "authors", "work_authors", "editions", "copies", "wishlist",
         "genres", "work_genres", "reading_log", "series", "work_series", "loans", "cover_cache",
+        "external_ids",
     } <= tables
 
 
