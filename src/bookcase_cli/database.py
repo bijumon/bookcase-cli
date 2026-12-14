@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import os
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
 from importlib.resources import files
 from pathlib import Path
-from collections.abc import Iterator
 
 SCHEMA_VERSION = 5
 
