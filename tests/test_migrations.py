@@ -46,7 +46,7 @@ def test_v1_database_migrates_without_losing_collection(tmp_path):
 
 
 
-def test_v2_database_migrates_to_v3(tmp_path):
+def test_v2_database_migrates_through_v4(tmp_path):
     path = tmp_path / "v2.sqlite3"
     with sqlite3.connect(path) as connection:
         connection.executescript(
@@ -62,7 +62,7 @@ def test_v2_database_migrates_to_v3(tmp_path):
 
     initialize(path)
     with sqlite3.connect(path) as migrated:
-        assert migrated.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert migrated.execute("PRAGMA user_version").fetchone()[0] == 4
         assert migrated.execute("SELECT title FROM works WHERE id=12").fetchone() == (
             "Version Two Book",
         )
