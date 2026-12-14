@@ -125,7 +125,7 @@ def test_title_author_candidates_require_explicit_resolution(db_path, tmp_path):
     path = tmp_path / "candidate-resolution.csv"
     write_export(
         path,
-        [row(**{"Book Id": "778", "ISBN": "", "ISBN13": "", "Title": "Neuromancer"})],
+        [row(**{"Book Id": "778", "ISBN": "", "ISBN13": "", "Title": "Neuromncer"})],
     )
     with database(db_path) as con:
         cur = con.execute(
@@ -146,7 +146,8 @@ def test_title_author_candidates_require_explicit_resolution(db_path, tmp_path):
     candidate = preview["actions"][0]
     assert candidate["action"] == "possible_duplicate"
     assert candidate["candidates"][0]["work_id"] == work_id
-    assert candidate["candidates"][0]["score"] == 1.0
+    assert candidate["candidates"][0]["title"] == "Neuromancer"
+    assert candidate["candidates"][0]["score"] > 0.9
 
     skipped = apply_goodreads(db_path, path)
     assert skipped["skipped"] == 1
