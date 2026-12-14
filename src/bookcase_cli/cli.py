@@ -32,8 +32,8 @@ from bookcase_cli.local_search import search_local
 from bookcase_cli.repository import (
     abandon_reading,
     add_copy,
-    add_work_genre,
     add_wishlist,
+    add_work_genre,
     collection_stats,
     finish_reading,
     get_copy,
