@@ -1,0 +1,83 @@
+CREATE TABLE IF NOT EXISTS works (
+    id                  INTEGER PRIMARY KEY,
+    shelf_id            INTEGER UNIQUE,
+    title               TEXT NOT NULL,
+    subtitle            TEXT,
+    description         TEXT,
+    first_published_year INTEGER,
+    language            TEXT,
+    cover_url           TEXT,
+    source_url          TEXT,
+    metadata_json       TEXT,
+    created_at          TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at          TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS authors (
+    id              INTEGER PRIMARY KEY,
+    shelf_author_id INTEGER UNIQUE,
+    name            TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    created_at      TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS work_authors (
+    work_id     INTEGER NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+    author_id   INTEGER NOT NULL REFERENCES authors(id) ON DELETE CASCADE,
+    position    INTEGER NOT NULL DEFAULT 0,
+    role        TEXT NOT NULL DEFAULT 'author',
+    PRIMARY KEY (work_id, author_id, role)
+);
+
+CREATE TABLE IF NOT EXISTS editions (
+    id              INTEGER PRIMARY KEY,
+    work_id         INTEGER NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+    isbn10           TEXT,
+    isbn13           TEXT,
+    publisher        TEXT,
+    publication_year INTEGER,
+    language         TEXT,
+    page_count       INTEGER,
+    format           TEXT,
+    cover_url        TEXT,
+    metadata_json    TEXT,
+    created_at       TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK (isbn10 IS NULL OR length(isbn10) = 10),
+    CHECK (isbn13 IS NULL OR length(isbn13) = 13)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS editions_isbn10_unique
+    ON editions(isbn10) WHERE isbn10 IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS editions_isbn13_unique
+    ON editions(isbn13) WHERE isbn13 IS NOT NULL;
+CREATE INDEX IF NOT EXISTS editions_work_id_idx ON editions(work_id);
+
+CREATE TABLE IF NOT EXISTS copies (
+    id                  INTEGER PRIMARY KEY,
+    work_id             INTEGER NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+    edition_id          INTEGER REFERENCES editions(id) ON DELETE SET NULL,
+    condition           TEXT NOT NULL DEFAULT 'good'
+                        CHECK (condition IN ('new', 'like_new', 'good', 'fair', 'poor', 'unknown')),
+    location            TEXT,
+    acquired_on         TEXT,
+    purchase_price_minor INTEGER,
+    purchase_currency   TEXT,
+    notes               TEXT,
+    created_at          TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at          TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK (purchase_price_minor IS NULL OR purchase_price_minor >= 0),
+    CHECK (purchase_currency IS NULL OR length(purchase_currency) = 3)
+);
+CREATE INDEX IF NOT EXISTS copies_work_id_idx ON copies(work_id);
+CREATE INDEX IF NOT EXISTS copies_location_idx ON copies(location);
+
+CREATE TABLE IF NOT EXISTS wishlist (
+    id          INTEGER PRIMARY KEY,
+    work_id     INTEGER NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+    edition_id  INTEGER REFERENCES editions(id) ON DELETE SET NULL,
+    priority    INTEGER NOT NULL DEFAULT 3 CHECK (priority BETWEEN 1 AND 5),
+    notes       TEXT,
+    created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS wishlist_priority_idx ON wishlist(priority, created_at);
+
+PRAGMA user_version = 1;
