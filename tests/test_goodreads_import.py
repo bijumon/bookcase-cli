@@ -4,7 +4,6 @@ from bookcase_cli.database import database
 from bookcase_cli.goodreads import apply_goodreads, preview_goodreads
 
 
-
 FIELDS = [
     "Book Id", "Title", "Author", "Author l-f", "Additional Authors", "ISBN", "ISBN13",
     "My Rating", "Publisher", "Binding", "Number of Pages", "Year Published",
