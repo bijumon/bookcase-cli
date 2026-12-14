@@ -183,10 +183,11 @@ def _title_author_candidates(
     for record in records:
         candidate_title = _normalise_match_text(record["title"])
         title_score = SequenceMatcher(None, title, candidate_title).ratio()
+        candidate_author_names = [
+            name for name in record["author_names"].split(chr(31)) if name
+        ]
         candidate_authors = [
-            _normalise_match_text(name)
-            for name in record["author_names"].split(chr(31))
-            if name
+            _normalise_match_text(name) for name in candidate_author_names
         ]
         author_score = 0.0
         if authors and candidate_authors:
@@ -206,7 +207,7 @@ def _title_author_candidates(
         matches.append({
             "work_id": int(record["id"]),
             "title": record["title"],
-            "authors": candidate_authors,
+            "authors": candidate_author_names,
             "score": round(title_score * 0.8 + author_score * 0.2, 3),
             "title_score": round(title_score, 3),
             "author_score": round(author_score, 3),
