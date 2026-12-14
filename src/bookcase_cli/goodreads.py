@@ -9,12 +9,17 @@ import csv
 import json
 import re
 import sqlite3
+import unicodedata
 from collections import defaultdict
+from collections.abc import Callable
 from datetime import datetime
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
 from bookcase_cli.database import database
+
+OVERWRITE_POLICIES = ("fill-empty", "replace-goodreads-metadata")
 
 
 def _cell(value: str | None) -> str | None:
@@ -156,6 +161,59 @@ def _isbn10_from_13(value: str) -> str | None:
     return base + ("X" if digit == 10 else str(digit))
 
 
+def _normalise_match_text(value: str) -> str:
+    value = unicodedata.normalize("NFKC", value).casefold()
+    return " ".join(re.sub(r"[^\w]+", " ", value).split())
+
+
+def _title_author_candidates(
+    connection: sqlite3.Connection, row: dict[str, Any], limit: int = 5
+) -> list[dict[str, Any]]:
+    title = _normalise_match_text(row["title"])
+    authors = [_normalise_match_text(name) for name in row["authors"]]
+    records = connection.execute(
+        """SELECT w.id, w.title,
+                  COALESCE(group_concat(a.name, char(31)), '') AS author_names
+           FROM works w
+           LEFT JOIN work_authors wa ON wa.work_id=w.id
+           LEFT JOIN authors a ON a.id=wa.author_id
+           GROUP BY w.id"""
+    ).fetchall()
+    matches = []
+    for record in records:
+        candidate_title = _normalise_match_text(record["title"])
+        title_score = SequenceMatcher(None, title, candidate_title).ratio()
+        candidate_authors = [
+            _normalise_match_text(name)
+            for name in record["author_names"].split(chr(31))
+            if name
+        ]
+        author_score = 0.0
+        if authors and candidate_authors:
+            author_score = max(
+                SequenceMatcher(None, left, right).ratio()
+                for left in authors
+                for right in candidate_authors
+            )
+        if title_score < 0.78:
+            continue
+        if authors and candidate_authors and author_score < 0.5 and title_score < 0.94:
+            continue
+        if authors and not candidate_authors and title_score < 0.94:
+            continue
+        if not authors and title_score < 0.94:
+            continue
+        matches.append({
+            "work_id": int(record["id"]),
+            "title": record["title"],
+            "authors": candidate_authors,
+            "score": round(title_score * 0.8 + author_score * 0.2, 3),
+            "title_score": round(title_score, 3),
+            "author_score": round(author_score, 3),
+        })
+    return sorted(matches, key=lambda item: (-item["score"], item["work_id"]))[:limit]
+
+
 def _match(connection: sqlite3.Connection, row: dict[str, Any]) -> tuple[int | None, str | None]:
     external = connection.execute(
         "SELECT work_id FROM external_ids WHERE source='goodreads' AND external_id=?",
@@ -181,16 +239,9 @@ def _match(connection: sqlite3.Connection, row: dict[str, Any]) -> tuple[int | N
         return candidates.pop(), "isbn"
     if len(candidates) > 1:
         return None, "conflict"
-    params: list[Any] = [row["title"]]
-    query = "SELECT DISTINCT w.id FROM works w WHERE w.title=? COLLATE NOCASE"
-    if row["authors"]:
-        query += """ AND EXISTS (SELECT 1 FROM work_authors wa JOIN authors a
-                    ON a.id=wa.author_id WHERE wa.work_id=w.id AND a.name=? COLLATE NOCASE)"""
-        params.append(row["authors"][0])
-    if connection.execute(query, params).fetchone():
+    if _title_author_candidates(connection, row):
         return None, "possible_duplicate"
     return None, None
-
 
 def preview_goodreads(db_path: str | Path, path: str | Path) -> dict[str, Any]:
     rows = read_goodreads_csv(path)
