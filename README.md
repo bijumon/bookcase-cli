@@ -151,7 +151,13 @@ uv run bookcase add 9780441013593 \
   --acquired-on 2026-12-13 --price 499.00 --currency INR \
   --notes "Used paperback"
 
-# Browse the local collection (no network access)
+# Browse the local catalogue, including works with no owned copies
+uv run bookcase works list
+uv run bookcase works list --author Herbert
+uv run bookcase works list --status read
+uv run bookcase works list --json
+
+# Browse the local collection of owned physical copies (no network access)
 uv run bookcase list
 uv run bookcase list --author Herbert
 uv run bookcase list --genre science-fiction
