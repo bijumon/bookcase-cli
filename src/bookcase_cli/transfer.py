@@ -246,9 +246,10 @@ def import_csv(db_path: str, path: str | Path) -> int:
                  _int_or_none(row.get("purchase_price_minor"),"purchase_price_minor"),
                  row.get("purchase_currency") or None,row.get("notes") or None),
             )
-            if record.get("reading_status") != "unread":
-                con.execute("UPDATE works SET reading_status=? WHERE id=?",
-                            (record["reading_status"],work_id))
+            con.execute(
+                "UPDATE works SET reading_status=? WHERE id=?",
+                (record["reading_status"],work_id),
+            )
             inserted += 1
     return inserted
 

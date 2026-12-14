@@ -52,3 +52,17 @@ def test_csv_round_trip_adds_copies(db_path,tmp_path):
     with database(str(restored)) as con:
         assert con.execute("SELECT title FROM works").fetchone()[0] == "Transfer Book"
         assert con.execute("SELECT location FROM copies").fetchone()[0] == "Desk"
+
+
+
+def test_csv_import_restores_unread_status_when_merging(db_path,tmp_path):
+    source_db=str(tmp_path/"source.sqlite3")
+    add_copy(source_db,sample_record())
+    csv_file=export_csv(source_db,tmp_path/"unread.csv")
+
+    add_copy(str(db_path),sample_record())
+    with database(str(db_path)) as con:
+        con.execute("UPDATE works SET reading_status='read'")
+    import_csv(str(db_path),csv_file)
+    with database(str(db_path)) as con:
+        assert con.execute("SELECT reading_status FROM works").fetchone()[0] == "unread"
