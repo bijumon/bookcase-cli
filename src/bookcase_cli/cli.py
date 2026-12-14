@@ -15,6 +15,10 @@ from typing import Any
 
 from bookcase_cli import __version__
 from bookcase_cli.catalogue import CatalogueError, lookup_isbn, search_books
+from bookcase_cli.discovery import (
+    add_to_series, author_bibliography, list_series, recommendations,
+    remove_from_series, similar_books,
+)
 from bookcase_cli.database import default_database_path, initialize
 from bookcase_cli.repository import (
     abandon_reading,
@@ -156,6 +160,25 @@ def build_parser() -> argparse.ArgumentParser:
     genre_remove = genre_commands.add_parser("remove", help="remove a genre from a copy's work")
     genre_remove.add_argument("copy_id", type=int)
     genre_remove.add_argument("name")
+
+    series = commands.add_parser("series", help="manage locally curated book series")
+    series_commands = series.add_subparsers(dest="series_command", required=True)
+    sa = series_commands.add_parser("add", help="add a copy to a series")
+    sa.add_argument("copy_id", type=int); sa.add_argument("name")
+    sa.add_argument("--position", type=int)
+    sr = series_commands.add_parser("remove", help="remove a copy from a series")
+    sr.add_argument("copy_id", type=int); sr.add_argument("name")
+    sl = series_commands.add_parser("list", help="list series or the works in one series")
+    sl.add_argument("--name"); sl.add_argument("--json", action="store_true")
+
+    similar = commands.add_parser("similar", help="find books similar to an owned copy")
+    similar.add_argument("copy_id", type=int); similar.add_argument("--limit", type=int, default=10)
+    similar.add_argument("--json", action="store_true")
+    bibliography = commands.add_parser("bibliography", help="search an author's bibliography")
+    bibliography.add_argument("author"); bibliography.add_argument("--limit", type=int, default=50)
+    bibliography.add_argument("--json", action="store_true")
+    recommend = commands.add_parser("recommend", help="recommend books based on your collection")
+    recommend.add_argument("--limit", type=int, default=10); recommend.add_argument("--json", action="store_true")
 
     stats = commands.add_parser("stats", help="show collection and reading statistics")
     stats.add_argument("--year", type=int, help="year for completed-session count (defaults to current year)")
@@ -460,6 +483,32 @@ def _dispatch(args: argparse.Namespace) -> int:
                 raise ValueError(f"Copy #{args.copy_id} or genre {args.name!r} was not found.")
             print(f"Removed genre {args.name!r} from the work for copy #{args.copy_id}.")
             return 0
+
+    if args.command == "series":
+        if args.series_command == "add":
+            if not add_to_series(db,args.copy_id,args.name,args.position):
+                raise ValueError(f"Copy #{args.copy_id} was not found.")
+            print(f"Added copy #{args.copy_id} to series {args.name!r}.")
+            return 0
+        if args.series_command == "remove":
+            if not remove_from_series(db,args.copy_id,args.name):
+                raise ValueError("Series membership was not found.")
+            print(f"Removed copy #{args.copy_id} from series {args.name!r}.")
+            return 0
+        rows=list_series(db,args.name)
+        if args.json: print(json.dumps(rows,ensure_ascii=False,indent=2))
+        elif args.name:
+            _print_table(["Title","Author(s)","Position"],[[r["title"],r["authors"],r["position"]] for r in rows])
+        else:
+            _print_table(["Series","Works"],[[r["name"],r["works"]] for r in rows])
+        return 0
+    if args.command in {"similar","bibliography","recommend"}:
+        if not 1 <= args.limit <= 100: raise ValueError("--limit must be between 1 and 100.")
+        if args.command == "similar": results=similar_books(db,args.copy_id,args.limit)
+        elif args.command == "bibliography": results=author_bibliography(args.author,args.limit)
+        else: results=recommendations(db,args.limit)
+        _print_book_results(results,args.json)
+        return 0
 
     if args.command == "stats":
         if args.year is not None and not 1 <= args.year <= 9998:
