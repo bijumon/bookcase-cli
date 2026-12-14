@@ -1,4 +1,4 @@
-"""SQLite database setup and connection helpers."""
+"""SQLite database setup, schema migrations, and connection helpers."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def default_database_path() -> Path:
@@ -32,10 +32,10 @@ def connect(path: str | Path) -> sqlite3.Connection:
 
 
 def initialize(path: str | Path) -> Path:
-    """Create the database and its schema if necessary."""
+    """Create a database or apply sequential schema migrations."""
     db_path = Path(path).expanduser()
     with connect(db_path) as connection:
-        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        version = int(connection.execute("PRAGMA user_version").fetchone()[0])
         if version > SCHEMA_VERSION:
             raise RuntimeError(
                 f"Database schema version {version} is newer than this program supports "
@@ -44,6 +44,12 @@ def initialize(path: str | Path) -> Path:
         if version == 0:
             schema = files("bookcase_cli").joinpath("schema.sql").read_text(encoding="utf-8")
             connection.executescript(schema)
+            version = SCHEMA_VERSION
+        if version == 1:
+            migration = files("bookcase_cli").joinpath(
+                "migrations", "002_reading_management.sql"
+            ).read_text(encoding="utf-8")
+            connection.executescript(migration)
     return db_path
 
 

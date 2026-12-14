@@ -8,6 +8,7 @@ import os
 import re
 import sqlite3
 import sys
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
@@ -16,17 +17,29 @@ from bookcase_cli import __version__
 from bookcase_cli.catalogue import CatalogueError, lookup_isbn, search_books
 from bookcase_cli.database import default_database_path, initialize
 from bookcase_cli.repository import (
+    abandon_reading,
     add_copy,
+    add_work_genre,
     add_wishlist,
+    collection_stats,
+    finish_reading,
     get_copy,
     list_copies,
+    list_genres,
+    list_reading_history,
+    list_reading_status,
     list_wishlist,
     remove_copy,
     remove_wishlist,
+    remove_work_genre,
+    start_reading,
     update_copy,
+    update_reading_review,
 )
 
 CONDITIONS = ("new", "like_new", "good", "fair", "poor", "unknown")
+READING_STATUSES = ("unread", "reading", "read", "abandoned")
+SESSION_STATUSES = ("reading", "finished", "abandoned")
 
 
 def _add_db_argument(parser: argparse.ArgumentParser) -> None:
@@ -44,7 +57,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_db_argument(parser)
     commands = parser.add_subparsers(dest="command", required=True)
 
-    commands.add_parser("init", help="create the database and schema")
+    commands.add_parser("init", help="create the database and apply migrations")
 
     search = commands.add_parser("search", help="search the online Shelf catalogue")
     search.add_argument("query")
@@ -66,7 +79,9 @@ def build_parser() -> argparse.ArgumentParser:
     add.add_argument("--notes")
 
     listing = commands.add_parser("list", help="list locally owned copies (offline)")
-    listing.add_argument("--author")
+    listing.add_argument("--author", help="filter by author name")
+    listing.add_argument("--genre", help="filter by genre name or Shelf tag slug")
+    listing.add_argument("--status", choices=READING_STATUSES, help="filter by reading status")
     listing.add_argument("--location")
     listing.add_argument("--json", action="store_true")
 
@@ -97,6 +112,55 @@ def build_parser() -> argparse.ArgumentParser:
     wish_remove = wishlist_commands.add_parser("remove", help="remove a wishlist entry")
     wish_remove.add_argument("wishlist_id", type=int)
 
+    reading = commands.add_parser("reading", help="manage reading status, history, ratings and reviews")
+    reading_commands = reading.add_subparsers(dest="reading_command", required=True)
+    read_start = reading_commands.add_parser("start", help="start reading an owned copy")
+    read_start.add_argument("copy_id", type=int)
+    read_start.add_argument("--date", help="start date (YYYY-MM-DD; defaults to today)")
+
+    read_finish = reading_commands.add_parser("finish", help="finish a reading session")
+    read_finish.add_argument("reading_id", type=int)
+    read_finish.add_argument("--date", help="finish date (YYYY-MM-DD; defaults to today)")
+    read_finish.add_argument("--rating", type=int, choices=range(1, 6))
+    read_finish.add_argument("--review", help="review text")
+
+    read_abandon = reading_commands.add_parser("abandon", help="mark a reading session abandoned")
+    read_abandon.add_argument("reading_id", type=int)
+    read_abandon.add_argument("--date", help="date abandoned (YYYY-MM-DD; defaults to today)")
+    read_abandon.add_argument("--review", help="optional note about abandoning the book")
+
+    read_review = reading_commands.add_parser("review", help="add or update a session rating/review")
+    read_review.add_argument("reading_id", type=int)
+    read_review.add_argument("--rating", type=int, choices=range(1, 6))
+    read_review.add_argument("--review")
+
+    read_status = reading_commands.add_parser("status", help="show current reading status (offline)")
+    read_status.add_argument("--status", choices=READING_STATUSES)
+    read_status.add_argument("--author")
+    read_status.add_argument("--genre")
+    read_status.add_argument("--json", action="store_true")
+
+    read_history = reading_commands.add_parser("history", help="show all reading sessions (offline)")
+    read_history.add_argument("--status", choices=SESSION_STATUSES)
+    read_history.add_argument("--author")
+    read_history.add_argument("--genre")
+    read_history.add_argument("--json", action="store_true")
+
+    genre = commands.add_parser("genre", help="inspect and manage collection genres")
+    genre_commands = genre.add_subparsers(dest="genre_command", required=True)
+    genre_list = genre_commands.add_parser("list", help="list genres used in the collection")
+    genre_list.add_argument("--json", action="store_true")
+    genre_add = genre_commands.add_parser("add", help="assign a personal genre to a copy's work")
+    genre_add.add_argument("copy_id", type=int)
+    genre_add.add_argument("name")
+    genre_remove = genre_commands.add_parser("remove", help="remove a genre from a copy's work")
+    genre_remove.add_argument("copy_id", type=int)
+    genre_remove.add_argument("name")
+
+    stats = commands.add_parser("stats", help="show collection and reading statistics")
+    stats.add_argument("--year", type=int, help="year for completed-session count (defaults to current year)")
+    stats.add_argument("--json", action="store_true")
+
     return parser
 
 
@@ -120,8 +184,10 @@ def _print_table(headers: list[str], rows: list[list[Any]]) -> None:
     for row in values:
         for index, value in enumerate(row):
             widths[index] = min(max(widths[index], len(value)), 48)
+
     def line(row: list[str]) -> str:
         return "  ".join(value[:widths[i]].ljust(widths[i]) for i, value in enumerate(row))
+
     print(line(headers))
     print(line(["-" * width for width in widths]))
     for row in values:
@@ -135,8 +201,9 @@ def _print_book_results(results: list[dict[str, Any]], as_json: bool) -> None:
     rows = []
     for item in results:
         names = ", ".join(author["name"] for author in item.get("authors", []))
-        rows.append([item.get("shelf_id"), item.get("title"), names, item.get("first_published_year")])
-    _print_table(["Shelf ID", "Title", "Author(s)", "Year"], rows)
+        genres = ", ".join(genre["name"] for genre in item.get("genres", []))
+        rows.append([item.get("shelf_id"), item.get("title"), names, item.get("first_published_year"), genres])
+    _print_table(["Shelf ID", "Title", "Author(s)", "Year", "Genres"], rows)
     if not rows:
         print("No results found.")
 
@@ -147,6 +214,9 @@ def _show_record(record: dict[str, Any], as_json: bool = False) -> None:
         return
     print(f"Copy #{record['id']}: {record['title']}")
     print(f"Author(s): {record.get('authors') or 'Unknown'}")
+    print(f"Genres: {record.get('genres') or '—'}")
+    print(f"Reading status: {record.get('reading_status') or 'unread'}")
+    print(f"Average rating: {record.get('average_rating') if record.get('average_rating') is not None else '—'}")
     print(f"Year: {record.get('first_published_year') or 'Unknown'}")
     print(f"ISBN-10: {record.get('isbn10') or '—'}")
     print(f"ISBN-13: {record.get('isbn13') or '—'}")
@@ -162,14 +232,40 @@ def _show_record(record: dict[str, Any], as_json: bool = False) -> None:
         print(f"\n{record['description']}")
 
 
-def _valid_date(value: str | None) -> str | None:
+def _valid_date(value: str | None, *, default_today: bool = False) -> str | None:
     if value is None:
-        return None
-    from datetime import date
+        return date.today().isoformat() if default_today else None
     try:
         return date.fromisoformat(value).isoformat()
     except ValueError as exc:
         raise ValueError("Date must use YYYY-MM-DD format.") from exc
+
+
+def _print_stats(stats: dict[str, Any], as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(stats, ensure_ascii=False, indent=2))
+        return
+    rows = [
+        ["Owned copies", stats["owned_copies"]],
+        ["Unique works", stats["unique_works"]],
+        ["Authors", stats["authors"]],
+        ["Genres", stats["genres"]],
+        ["Wishlist entries", stats["wishlist_entries"]],
+        ["Unread works", stats["unread_works"]],
+        ["Currently reading", stats["currently_reading"]],
+        ["Read works", stats["read_works"]],
+        ["Abandoned works", stats["abandoned_works"]],
+        ["Reading sessions", stats["reading_sessions"]],
+        ["Finished sessions", stats["finished_sessions"]],
+        [f"Finished in {stats['year']}", stats["finished_in_year"]],
+        ["Abandoned sessions", stats["abandoned_sessions"]],
+        ["Average rating", stats["average_rating"] if stats["average_rating"] is not None else "—"],
+        ["Ratings recorded", stats["ratings_count"]],
+    ]
+    _print_table(["Statistic", "Value"], rows)
+    print("Rating distribution: " + ", ".join(
+        f"{rating}★ {count}" for rating, count in stats["rating_distribution"].items()
+    ))
 
 
 def _dispatch(args: argparse.Namespace) -> int:
@@ -214,14 +310,17 @@ def _dispatch(args: argparse.Namespace) -> int:
         return 0
 
     if args.command == "list":
-        rows = list_copies(db, author=args.author, location=args.location)
+        rows = list_copies(
+            db, author=args.author, genre=args.genre, status=args.status, location=args.location
+        )
         if args.json:
             print(json.dumps([dict(row) for row in rows], ensure_ascii=False, indent=2))
         else:
             _print_table(
-                ["Copy", "Title", "Author(s)", "Year", "ISBN-13", "Condition", "Location"],
-                [[row["copy_id"], row["title"], row["authors"], row["first_published_year"],
-                  row["isbn13"], row["condition"], row["location"]] for row in rows],
+                ["Copy", "Title", "Author(s)", "Genres", "Status", "Rating", "Year", "ISBN-13", "Condition", "Location"],
+                [[row["copy_id"], row["title"], row["authors"], row["genres"], row["reading_status"],
+                  row["average_rating"], row["first_published_year"], row["isbn13"], row["condition"], row["location"]]
+                 for row in rows],
             )
             print(f"{len(rows)} copy/copies.")
         return 0
@@ -284,8 +383,89 @@ def _dispatch(args: argparse.Namespace) -> int:
         if args.wishlist_command == "remove":
             if not remove_wishlist(db, args.wishlist_id):
                 raise ValueError(f"Wishlist entry #{args.wishlist_id} was not found.")
-            print(f"Removed wishlist entry #{wishlist_id}.")
+            print(f"Removed wishlist entry #{args.wishlist_id}.")
             return 0
+
+    if args.command == "reading":
+        if args.reading_command == "start":
+            reading_id = start_reading(db, args.copy_id, _valid_date(args.date, default_today=True))
+            print(f"Started reading session #{reading_id} for copy #{args.copy_id}.")
+            return 0
+        if args.reading_command == "finish":
+            if not finish_reading(
+                db, args.reading_id, _valid_date(args.date, default_today=True),
+                rating=args.rating, review=args.review,
+            ):
+                raise ValueError(f"Active reading session #{args.reading_id} was not found.")
+            print(f"Finished reading session #{args.reading_id}.")
+            return 0
+        if args.reading_command == "abandon":
+            if not abandon_reading(
+                db, args.reading_id, _valid_date(args.date, default_today=True), review=args.review
+            ):
+                raise ValueError(f"Active reading session #{args.reading_id} was not found.")
+            print(f"Marked reading session #{args.reading_id} as abandoned.")
+            return 0
+        if args.reading_command == "review":
+            if args.rating is None and args.review is None:
+                raise ValueError("Specify --rating and/or --review.")
+            if not update_reading_review(db, args.reading_id, rating=args.rating, review=args.review):
+                raise ValueError(f"Reading session #{args.reading_id} was not found.")
+            print(f"Updated review for reading session #{args.reading_id}.")
+            return 0
+        if args.reading_command == "status":
+            rows = list_reading_status(db, status=args.status, author=args.author, genre=args.genre)
+            if args.json:
+                print(json.dumps([dict(row) for row in rows], ensure_ascii=False, indent=2))
+            else:
+                _print_table(
+                    ["Work", "Title", "Author(s)", "Genres", "Status", "Copies", "Sessions", "Rating"],
+                    [[row["work_id"], row["title"], row["authors"], row["genres"], row["reading_status"],
+                      row["copies"], row["sessions"], row["average_rating"]] for row in rows],
+                )
+                print(f"{len(rows)} work(s).")
+            return 0
+        if args.reading_command == "history":
+            rows = list_reading_history(db, status=args.status, author=args.author, genre=args.genre)
+            if args.json:
+                print(json.dumps([dict(row) for row in rows], ensure_ascii=False, indent=2))
+            else:
+                _print_table(
+                    ["Session", "Title", "Author(s)", "Genres", "Status", "Started", "Finished", "Rating", "Review"],
+                    [[row["reading_id"], row["title"], row["authors"], row["genres"], row["status"],
+                      row["started_on"], row["finished_on"], row["rating"], row["review"]] for row in rows],
+                )
+                print(f"{len(rows)} reading session(s).")
+            return 0
+
+    if args.command == "genre":
+        if args.genre_command == "list":
+            rows = list_genres(db)
+            if args.json:
+                print(json.dumps([dict(row) for row in rows], ensure_ascii=False, indent=2))
+            else:
+                _print_table(
+                    ["ID", "Genre", "Shelf slug", "Works", "Copies"],
+                    [[row["id"], row["name"], row["slug"], row["work_count"], row["copy_count"]]
+                     for row in rows],
+                )
+            return 0
+        if args.genre_command == "add":
+            if not add_work_genre(db, args.copy_id, args.name):
+                raise ValueError(f"Copy #{args.copy_id} was not found.")
+            print(f"Assigned genre {args.name!r} to the work for copy #{args.copy_id}.")
+            return 0
+        if args.genre_command == "remove":
+            if not remove_work_genre(db, args.copy_id, args.name):
+                raise ValueError(f"Copy #{args.copy_id} or genre {args.name!r} was not found.")
+            print(f"Removed genre {args.name!r} from the work for copy #{args.copy_id}.")
+            return 0
+
+    if args.command == "stats":
+        if args.year is not None and not 1 <= args.year <= 9998:
+            raise ValueError("--year must be between 1 and 9998.")
+        _print_stats(collection_stats(db, year=args.year), args.json)
+        return 0
 
     raise AssertionError("Unhandled command")
 
@@ -302,7 +482,7 @@ def main() -> None:
         print(f"error: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
     except KeyboardInterrupt:
-        print("\n\nInterrupted.", file=sys.stderr)
+        print("\nInterrupted.", file=sys.stderr)
         raise SystemExit(130) from None
 
 

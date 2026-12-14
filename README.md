@@ -2,22 +2,32 @@
 
 A local-first personal book collection manager for Python 3.11+, `uv`, and SQLite. It uses the
 [`bookinfo`](https://pypi.org/project/bookinfo/) Python client for the free
-[Shelf catalogue](https://shlf.bid/docs). The local SQLite database remains the source of truth
-for owned copies and wishlist entries; browsing and editing saved records works offline.
+[Shelf catalogue](https://shlf.bid/api). SQLite remains the source of truth for your owned copies,
+reading activity, ratings, reviews, personal genres, and wishlist. Browsing and managing saved
+records works offline.
 
-## Features in 0.1
+## Features
 
-- Search Shelf by title, author, or ISBN.
-- Look up ISBN-10 / ISBN-13 metadata.
-- Add a physical copy with condition, shelf location, acquisition date, price, currency, and notes.
-- List and inspect locally saved copies, with author and location filters.
-- Edit or remove a physical copy.
-- Add and manage wishlist entries by ISBN.
-- Store works, authors, editions, copies, and wishlist rows separately in SQLite.
-- Initialize the database automatically; explicit `init` is also available.
+### Version 0.1 — Collection fundamentals
 
-Version 0.1 intentionally does not include reading history, CSV import/export, barcode scanning,
-recommendations, lending, or cover downloads.
+- Search Shelf by title, author, or ISBN; look up ISBN-10 / ISBN-13 metadata.
+- Add physical copies with condition, shelf location, acquisition date, price, currency, and notes.
+- Keep works, editions, and physical copies separate; record multiple copies and editions.
+- List, inspect, edit, and remove owned copies.
+- Manage a wishlist with priorities and notes.
+
+### Version 0.2 — Reading management
+
+- Track current work status: `unread`, `reading`, `read`, or `abandoned`.
+- Keep a dated reading-session history, including rereads.
+- Record a 1–5 rating and written review for each finished session; update reviews later.
+- View collection and reading statistics, including current-year completions and rating distribution.
+- Filter the collection and reading views by author, genre, and reading status.
+- Import Shelf genre/subject tags and assign personal genres locally.
+- Migrate an existing v0.1 database automatically without losing collection records.
+
+Version 0.2 intentionally does not include CSV import/export, barcode scanning, lending, recommendations,
+or cover downloads.
 
 ## Requirements
 
@@ -25,8 +35,9 @@ recommendations, lending, or cover downloads.
 - [uv](https://docs.astral.sh/uv/)
 - Internet access only for `search`, `lookup`, `add`, and `wishlist add`
 
-SQLite is included with Python. Shelf does not require an API key. The Bookinfo package handles
-its own HTTP requests and retries transient service failures.
+SQLite is included with Python. Shelf does not require an API key. The `bookinfo` package handles its
+own HTTP requests and retries. Genre tags are imported from Shelf work records when available; local
+genres can also be assigned independently.
 
 ## Install for development
 
@@ -37,7 +48,7 @@ uv sync
 uv run bookcase --help
 ```
 
-Or run from the project without installing the executable globally:
+Or run through `uv` without installing the executable globally:
 
 ```bash
 uv run bookcase --version
@@ -59,13 +70,16 @@ uv run bookcase --db ./library.sqlite3 init
 BOOKCASE_DB=./library.sqlite3 uv run bookcase list
 ```
 
+The database schema is versioned with `PRAGMA user_version`. Existing v0.1 databases are upgraded
+automatically when a v0.2 command opens them. Back up the SQLite file before major upgrades as a
+normal precaution.
+
 ## Commands
 
-```bash
-# Local database setup (other local commands create it automatically)
-uv run bookcase init
+### Catalogue and collection
 
-# Search remote Shelf catalogue
+```bash
+# Search the remote Shelf catalogue
 uv run bookcase search "The Dispossessed" --limit 10
 uv run bookcase search "Ursula K. Le Guin" --language en
 
@@ -73,7 +87,7 @@ uv run bookcase search "Ursula K. Le Guin" --language en
 uv run bookcase lookup 9780441013593
 uv run bookcase lookup 9780441013593 --json
 
-# Add an owned copy; repeat to record multiple physical copies
+# Add an owned copy; repeat to record additional physical copies
 uv run bookcase add 9780441013593 \
   --location "Study Shelf A" --condition good \
   --acquired-on 2026-12-13 --price 499.00 --currency INR \
@@ -82,6 +96,9 @@ uv run bookcase add 9780441013593 \
 # Browse the local collection (no network access)
 uv run bookcase list
 uv run bookcase list --author Herbert
+uv run bookcase list --genre science-fiction
+uv run bookcase list --status unread
+uv run bookcase list --author Herbert --genre science-fiction --status read
 uv run bookcase list --location "Study"
 uv run bookcase show 1
 uv run bookcase show 1 --json
@@ -92,6 +109,61 @@ uv run bookcase edit 1 --notes "Signed copy"
 
 # Remove one physical copy (not every copy of the work)
 uv run bookcase remove 1
+```
+
+### Reading status, history, ratings, and reviews
+
+```bash
+# Start reading an owned copy (records today's date by default)
+uv run bookcase reading start 1
+uv run bookcase reading start 1 --date 2026-12-01
+
+# Finish a session and save a rating/review
+uv run bookcase reading finish 1 --rating 5 --review "A memorable read."
+
+# Or mark an active session as abandoned
+uv run bookcase reading abandon 2 --review "Will return to this later."
+
+# Update a session's rating/review later
+uv run bookcase reading review 1 --rating 4 --review "Still excellent on reread."
+
+# Show the current status of owned works
+uv run bookcase reading status
+uv run bookcase reading status --status reading
+uv run bookcase reading status --author Herbert --genre science-fiction
+
+# View previous reading sessions, including rereads
+uv run bookcase reading history
+uv run bookcase reading history --status finished
+uv run bookcase reading history --genre fantasy --json
+```
+
+A reading session is attached to a work and optionally to the owned copy used. A work can have only
+one active session at a time. Finishing or abandoning a session updates the work's current status;
+starting it again creates a new history row rather than overwriting an earlier read. Ratings and
+reviews belong to individual sessions. Work status is shared by all physical copies of that work.
+
+### Genres
+
+Shelf tags are imported as genres when the catalogue record contains them. Personal genres can be
+added or removed from the work represented by an owned copy:
+
+```bash
+uv run bookcase genre list
+uv run bookcase genre add 1 "Space Opera"
+uv run bookcase genre remove 1 "Space Opera"
+```
+
+Removing a genre removes its association from that work. A later Shelf metadata refresh can restore
+a Shelf-sourced tag; personal genre associations are otherwise kept separate from imported tags.
+
+### Statistics and wishlist
+
+```bash
+# Collection and reading statistics (finished count defaults to the current year)
+uv run bookcase stats
+uv run bookcase stats --year 2026
+uv run bookcase stats --json
 
 # Wishlist
 uv run bookcase wishlist add 9780547928227 --priority 2 --notes "Look for illustrated edition"
@@ -104,15 +176,17 @@ Wishlist priorities range from 1 (highest) to 5 (lowest). Prices are stored as i
 
 ## Data model
 
-- `works`: the bibliographic work returned by Shelf, identified locally and optionally by Shelf ID.
+- `works`: bibliographic work, Shelf ID, catalogue metadata, and current reading status.
 - `authors` / `work_authors`: many-to-many author relationships and display order.
-- `editions`: ISBN, publisher, publication year, language, page count and format.
-- `copies`: individual physical copies and user-maintained details.
-- `wishlist`: desired works/editions, priority and notes.
+- `editions`: ISBN, publisher, publication year, language, page count, and format.
+- `copies`: individual physical copies and user-maintained ownership details.
+- `genres` / `work_genres`: imported Shelf tags and user-managed genre associations.
+- `reading_log`: dated reading sessions, status, rating, and review; supports rereads.
+- `wishlist`: desired works/editions, priority, and notes.
 
-A work can have many editions, and an edition can have many physical copies. ISBNs are unique
-when present, but an edition without an ISBN can still be stored. Deleting an owned copy does not
-delete its bibliographic work record.
+A work can have many editions, and an edition can have many physical copies. ISBNs are unique when
+present, but an edition without an ISBN can still be stored. Removing an owned copy does not delete
+its bibliographic work or its reading history.
 
 ## Development and tests
 
@@ -122,12 +196,13 @@ uv run ruff check src tests
 ```
 
 The tests use temporary SQLite databases and synthetic catalogue records. They do not make network
-requests. The Bookinfo adapter is isolated in `catalogue.py` to make API changes easier to handle.
+requests. The Bookinfo adapter is isolated in `catalogue.py`; database schema changes are tracked in
+`migrations/`.
 
 ## Data attribution
 
-Book information is supplied by Shelf (`https://shlf.bid`), which aggregates Open Library,
-Wikidata, Project Gutenberg, the Library of Congress, and national libraries. Shelf's API
+Book information and genre tags are supplied by Shelf (`https://shlf.bid`), which aggregates Open
+Library, Wikidata, Project Gutenberg, the Library of Congress, and national libraries. Shelf's API
 attribution guidance asks clients to credit CiNii, NDL, BAnQ, BnF, NLK, NCL, and KB.
 
 ## License

@@ -68,6 +68,25 @@ def normalize_book(book: Any, requested_isbn: str | None = None, work: Any = Non
 
     year = _get(source, "year", "first_published", "first_published_year", default=_get(book, "year"))
     description = _description(_get(source, "description", default=_get(book, "description")))
+    raw_genres = (
+        _get(source, "tags") or _get(source, "genres") or _get(source, "subjects") or []
+    )
+    if isinstance(raw_genres, str):
+        raw_genres = [raw_genres]
+    genres: list[dict[str, str | None]] = []
+    seen_genres: set[str] = set()
+    for item in raw_genres:
+        if isinstance(item, str):
+            name, slug = item.strip(), None
+        else:
+            slug_value = _get(item, "slug")
+            slug = str(slug_value).strip() if slug_value else None
+            name_value = _get(item, "label", "name", "title", default=slug)
+            name = str(name_value).strip() if name_value else ""
+        key = (slug or name).casefold()
+        if name and key not in seen_genres:
+            genres.append({"name": name, "slug": slug})
+            seen_genres.add(key)
     language = _get(source, "language", default=_get(book, "language"))
     cover = _get(source, "cover_url", "cover", default=_get(book, "cover_url", "cover"))
     source_url = f"https://shlf.bid/b/{shelf_id}/{language or 'en'}" if shelf_id else None
@@ -149,6 +168,7 @@ def normalize_book(book: Any, requested_isbn: str | None = None, work: Any = Non
         "cover_url": cover_url,
         "source_url": source_url,
         "authors": author_items,
+        "genres": genres,
         "editions": editions,
         "matching_edition": matching,
         "metadata_json": _plain(source),
