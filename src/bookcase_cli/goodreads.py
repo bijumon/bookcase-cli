@@ -260,20 +260,35 @@ def preview_goodreads(db_path: str | Path, path: str | Path) -> dict[str, Any]:
         seen: set[str] = set()
         for row in rows:
             if row["goodreads_id"] in seen:
-                actions.append({"line": row["line"], "title": row["title"], "action": "duplicate_csv"})
+                actions.append({
+                    "line": row["line"], "title": row["title"],
+                    "action": "duplicate_csv", "candidates": [],
+                })
                 continue
             seen.add(row["goodreads_id"])
-            isbn_mismatch = bool(row["isbn10"] and row["isbn13"] and
-                                 _isbn13_from_10(row["isbn10"]) != row["isbn13"])
+            isbn_mismatch = bool(
+                row["isbn10"] and row["isbn13"]
+                and _isbn13_from_10(row["isbn10"]) != row["isbn13"]
+            )
             canonical_isbns = [
-                (_isbn13_from_10(row["isbn10"]) or row["isbn10"]) if row["isbn10"] else None,
+                (_isbn13_from_10(row["isbn10"]) or row["isbn10"])
+                if row["isbn10"] else None,
                 row["isbn13"],
             ]
-            if (row["goodreads_id"] in duplicates or isbn_mismatch or
-                    any(value in isbn_conflicts for value in canonical_isbns if value)):
-                action, reason = "conflict", "duplicate source ID or ISBN in CSV"
+            if (
+                row["goodreads_id"] in duplicates
+                or isbn_mismatch
+                or any(value in isbn_conflicts for value in canonical_isbns if value)
+            ):
+                action, reason, candidates = (
+                    "conflict", "duplicate source ID or ISBN in CSV", []
+                )
             else:
                 work_id, reason = _match(con, row)
+                candidates = (
+                    _title_author_candidates(con, row)
+                    if reason == "possible_duplicate" else []
+                )
                 if reason == "conflict":
                     action = "conflict"
                 elif reason == "possible_duplicate":
@@ -282,11 +297,49 @@ def preview_goodreads(db_path: str | Path, path: str | Path) -> dict[str, Any]:
                     action = "matched"
                 else:
                     action = "new"
-            actions.append({"line": row["line"], "title": row["title"], "action": action, "reason": reason})
-    counts = {name: sum(item["action"] == name for item in actions) for name in
-              ("new", "matched", "duplicate_csv", "possible_duplicate", "conflict")}
+            actions.append({
+                "line": row["line"], "title": row["title"], "action": action,
+                "reason": reason, "candidates": candidates,
+            })
+    counts = {
+        name: sum(item["action"] == name for item in actions)
+        for name in ("new", "matched", "duplicate_csv", "possible_duplicate", "conflict")
+    }
     return {"records": len(rows), "counts": counts, "actions": actions}
 
+
+def resolve_goodreads_interactively(
+    report: dict[str, Any],
+    input_fn: Callable[[str], str] = input,
+    output_fn: Callable[[str], Any] = print,
+) -> dict[int, int | str]:
+    """Prompt for a candidate work, a new work, or a skip for each candidate row."""
+    resolutions: dict[int, int | str] = {}
+    for item in report["actions"]:
+        if item["action"] != "possible_duplicate":
+            continue
+        output_fn(f"\nCSV row {item['line']}: {item['title']}")
+        for index, candidate in enumerate(item["candidates"], start=1):
+            author_text = ", ".join(candidate["authors"]) or "unknown author"
+            output_fn(
+                f"  {index}. [{candidate['score']:.3f}] "
+                f"{candidate['title']} — {author_text} (work #{candidate['work_id']})"
+            )
+        output_fn("  n. Create a new work")
+        output_fn("  s. Skip this row")
+        while True:
+            choice = input_fn("Select a candidate, n, or s: ").strip().casefold()
+            if choice == "n":
+                resolutions[item["line"]] = "new"
+                break
+            if choice == "s":
+                resolutions[item["line"]] = "skip"
+                break
+            if choice.isdigit() and 1 <= int(choice) <= len(item["candidates"]):
+                resolutions[item["line"]] = item["candidates"][int(choice) - 1]["work_id"]
+                break
+            output_fn("Invalid selection; enter a listed number, n, or s.")
+    return resolutions
 
 def apply_goodreads(db_path: str | Path, path: str | Path) -> dict[str, Any]:
     rows = read_goodreads_csv(path)
