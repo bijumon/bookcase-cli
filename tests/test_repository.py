@@ -1,9 +1,11 @@
+from bookcase_cli.database import database
 from bookcase_cli.repository import (
     add_copy,
     add_wishlist,
     get_copy,
     list_copies,
     list_wishlist,
+    list_works,
     remove_copy,
     remove_wishlist,
     update_copy,
@@ -79,3 +81,41 @@ def test_local_author_and_location_filters(db_path):
     assert len(list_copies(str(db_path), author="Herbert")) == 1
     assert len(list_copies(str(db_path), location="Study")) == 1
     assert list_copies(str(db_path), location="Kitchen") == []
+
+
+def test_list_works_includes_works_without_physical_copies(db_path):
+    owned_work_id, _ = add_copy(str(db_path), sample_record())
+    with database(db_path) as connection:
+        cursor = connection.execute(
+            """INSERT INTO works(title, first_published_year, reading_status)
+               VALUES (?, ?, ?)""",
+            ("The Left Hand of Darkness", 1969, "read"),
+        )
+        unowned_work_id = int(cursor.lastrowid)
+        connection.execute(
+            "INSERT INTO authors(name) VALUES (?)", ("Ursula K. Le Guin",)
+        )
+        author_id = int(
+            connection.execute(
+                "SELECT id FROM authors WHERE name=?", ("Ursula K. Le Guin",)
+            ).fetchone()["id"]
+        )
+        connection.execute(
+            "INSERT INTO work_authors(work_id, author_id) VALUES (?, ?)",
+            (unowned_work_id, author_id),
+        )
+        connection.execute(
+            "INSERT INTO editions(work_id, isbn13) VALUES (?, ?)",
+            (unowned_work_id, "9780143111597"),
+        )
+
+    rows = list_works(str(db_path))
+    by_id = {row["work_id"]: row for row in rows}
+
+    assert set(by_id) == {owned_work_id, unowned_work_id}
+    assert by_id[owned_work_id]["copies"] == 1
+    assert by_id[unowned_work_id]["copies"] == 0
+    assert by_id[unowned_work_id]["editions"] == 1
+    assert by_id[unowned_work_id]["authors"] == "Ursula K. Le Guin"
+    assert by_id[unowned_work_id]["reading_status"] == "read"
+    assert list_works(str(db_path), author="Le Guin")[0]["work_id"] == unowned_work_id

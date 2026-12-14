@@ -26,7 +26,11 @@ from bookcase_cli.discovery import (
     remove_from_series,
     similar_books,
 )
-from bookcase_cli.goodreads import apply_goodreads, preview_goodreads
+from bookcase_cli.goodreads import (
+    apply_goodreads,
+    preview_goodreads,
+    resolve_goodreads_interactively,
+)
 from bookcase_cli.loans import borrow_book, lend_copy, list_loans, return_book
 from bookcase_cli.local_search import search_local
 from bookcase_cli.repository import (
@@ -42,6 +46,7 @@ from bookcase_cli.repository import (
     list_reading_history,
     list_reading_status,
     list_wishlist,
+    list_works,
     remove_copy,
     remove_wishlist,
     remove_work_genre,
@@ -98,6 +103,14 @@ def build_parser() -> argparse.ArgumentParser:
     listing.add_argument("--status", choices=READING_STATUSES, help="filter by reading status")
     listing.add_argument("--location")
     listing.add_argument("--json", action="store_true")
+
+    works = commands.add_parser("works", help="browse bibliographic works")
+    works_commands = works.add_subparsers(dest="works_command", required=True)
+    works_list = works_commands.add_parser("list", help="list all works, including unowned works")
+    works_list.add_argument("--author", help="filter by author name")
+    works_list.add_argument("--genre", help="filter by genre name or Shelf tag slug")
+    works_list.add_argument("--status", choices=READING_STATUSES, help="filter by reading status")
+    works_list.add_argument("--json", action="store_true")
 
     show = commands.add_parser("show", help="show one owned copy (offline)")
     show.add_argument("copy_id", type=int)
@@ -217,10 +230,24 @@ def build_parser() -> argparse.ArgumentParser:
     import_cmd.add_argument("path", type=Path)
     import_cmd.add_argument("--format", choices=("auto","csv","json"), default="auto")
 
-    goodreads = commands.add_parser("goodreads-import", help="preview or apply a Goodreads library CSV import")
+    goodreads = commands.add_parser(
+        "goodreads-import", help="preview or apply a Goodreads library CSV import"
+    )
     goodreads.add_argument("path", type=Path)
-    goodreads.add_argument("--apply", action="store_true",
-                           help="apply the import; without this flag only show a dry-run preview")
+    goodreads.add_argument(
+        "--apply", action="store_true",
+        help="apply the import; without this flag only show a dry-run preview",
+    )
+    goodreads.add_argument(
+        "--interactive", action="store_true",
+        help="resolve title/author candidates interactively (requires --apply)",
+    )
+    goodreads.add_argument(
+        "--overwrite-policy",
+        choices=("fill-empty", "replace-goodreads-metadata"),
+        default="fill-empty",
+        help="how to merge Goodreads source metadata (default: fill-empty)",
+    )
 
     local = commands.add_parser("find", help="search the local collection using SQLite FTS5")
     local.add_argument("query")
@@ -426,6 +453,23 @@ def _dispatch(args: argparse.Namespace) -> int:
             print(f"{len(rows)} copy/copies.")
         return 0
 
+    if args.command == "works":
+        if args.works_command == "list":
+            rows = list_works(db, author=args.author, genre=args.genre, status=args.status)
+            if args.json:
+                print(json.dumps([dict(row) for row in rows], ensure_ascii=False, indent=2))
+            else:
+                _print_table(
+                    ["Work", "Title", "Author(s)", "Genres", "Status", "Year",
+                     "Editions", "Copies", "Sessions", "Rating"],
+                    [[row["work_id"], row["title"], row["authors"], row["genres"],
+                      row["reading_status"], row["first_published_year"], row["editions"],
+                      row["copies"], row["sessions"], row["average_rating"]]
+                     for row in rows],
+                )
+                print(f"{len(rows)} work(s).")
+            return 0
+
     if args.command == "show":
         record = get_copy(db, args.copy_id)
         if not record:
@@ -616,15 +660,47 @@ def _dispatch(args: argparse.Namespace) -> int:
         print(f"Imported {count} record(s) from {args.path}")
         return 0
     if args.command == "goodreads-import":
-        report = apply_goodreads(db, args.path) if args.apply else preview_goodreads(db, args.path)
-        print("Goodreads import " + ("applied" if args.apply else "preview (no changes made)"))
+        if args.interactive and not args.apply:
+            raise ValueError("--interactive requires --apply.")
+        if args.apply:
+            resolutions = {}
+            if args.interactive:
+                preview = preview_goodreads(db, args.path)
+                resolutions = resolve_goodreads_interactively(preview)
+            report = apply_goodreads(
+                db, args.path, resolutions=resolutions,
+                overwrite_policy=args.overwrite_policy,
+            )
+        else:
+            report = preview_goodreads(db, args.path)
+        print(
+            "Goodreads import "
+            + ("applied" if args.apply else "preview (no changes made)")
+        )
         print(f"Records: {report['records']}")
         for name, count in report["counts"].items():
             print(f"{name.replace('_', ' ').title()}: {count}")
-        if not args.apply:
+        if args.apply:
+            for item in report["actions"]:
+                if item["applied_action"] == "skipped":
+                    print(
+                        f"  row {item['line']}: skipped — {item['title']} "
+                        f"({item.get('reason', 'unresolved candidate')})"
+                    )
+            print(f"Reading events added: {report['reading_events_added']}")
+            print(f"Candidate resolutions: {report['resolved']}")
+        else:
             for item in report["actions"]:
                 if item["action"] not in {"new", "matched"}:
-                    print(f"  row {item['line']}: {item['action']} — {item['title']}")
+                    print(
+                        f"  row {item['line']}: {item['action']} — {item['title']}"
+                    )
+                    for candidate in item.get("candidates", []):
+                        authors = ", ".join(candidate["authors"]) or "unknown author"
+                        print(
+                            f"    [{candidate['score']:.3f}] work #{candidate['work_id']}: "
+                            f"{candidate['title']} — {authors}"
+                        )
         return 0
     if args.command == "find":
         rows=search_local(db,args.query,limit=args.limit)
