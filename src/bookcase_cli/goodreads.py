@@ -137,7 +137,6 @@ def read_goodreads_csv(path: str | Path) -> list[dict[str, Any]]:
         raise ValueError(f"Could not read Goodreads CSV: {exc}") from exc
 
 
-
 def _isbn13_from_10(value: str) -> str | None:
     if len(value) != 10:
         return None
