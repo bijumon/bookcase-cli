@@ -46,6 +46,7 @@ from bookcase_cli.repository import (
     list_reading_history,
     list_reading_status,
     list_wishlist,
+    list_works,
     remove_copy,
     remove_wishlist,
     remove_work_genre,
@@ -102,6 +103,14 @@ def build_parser() -> argparse.ArgumentParser:
     listing.add_argument("--status", choices=READING_STATUSES, help="filter by reading status")
     listing.add_argument("--location")
     listing.add_argument("--json", action="store_true")
+
+    works = commands.add_parser("works", help="browse bibliographic works")
+    works_commands = works.add_subparsers(dest="works_command", required=True)
+    works_list = works_commands.add_parser("list", help="list all works, including unowned works")
+    works_list.add_argument("--author", help="filter by author name")
+    works_list.add_argument("--genre", help="filter by genre name or Shelf tag slug")
+    works_list.add_argument("--status", choices=READING_STATUSES, help="filter by reading status")
+    works_list.add_argument("--json", action="store_true")
 
     show = commands.add_parser("show", help="show one owned copy (offline)")
     show.add_argument("copy_id", type=int)
@@ -443,6 +452,23 @@ def _dispatch(args: argparse.Namespace) -> int:
             )
             print(f"{len(rows)} copy/copies.")
         return 0
+
+    if args.command == "works":
+        if args.works_command == "list":
+            rows = list_works(db, author=args.author, genre=args.genre, status=args.status)
+            if args.json:
+                print(json.dumps([dict(row) for row in rows], ensure_ascii=False, indent=2))
+            else:
+                _print_table(
+                    ["Work", "Title", "Author(s)", "Genres", "Status", "Year",
+                     "Editions", "Copies", "Sessions", "Rating"],
+                    [[row["work_id"], row["title"], row["authors"], row["genres"],
+                      row["reading_status"], row["first_published_year"], row["editions"],
+                      row["copies"], row["sessions"], row["average_rating"]]
+                     for row in rows],
+                )
+                print(f"{len(rows)} work(s).")
+            return 0
 
     if args.command == "show":
         record = get_copy(db, args.copy_id)
