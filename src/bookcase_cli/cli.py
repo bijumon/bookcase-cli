@@ -19,17 +19,35 @@ from bookcase_cli.catalogue import CatalogueError, lookup_isbn, search_books
 from bookcase_cli.covers import cache_cover, clear_cached_covers, list_cached_covers
 from bookcase_cli.database import default_database_path, initialize
 from bookcase_cli.discovery import (
-    add_to_series, author_bibliography, list_series, recommendations,
-    remove_from_series, similar_books,
+    add_to_series,
+    author_bibliography,
+    list_series,
+    recommendations,
+    remove_from_series,
+    similar_books,
 )
 from bookcase_cli.goodreads import apply_goodreads, preview_goodreads
 from bookcase_cli.loans import borrow_book, lend_copy, list_loans, return_book
 from bookcase_cli.local_search import search_local
 from bookcase_cli.repository import (
-    abandon_reading, add_copy, add_work_genre, add_wishlist, collection_stats,
-    finish_reading, get_copy, list_copies, list_genres, list_reading_history,
-    list_reading_status, list_wishlist, remove_copy, remove_wishlist,
-    remove_work_genre, start_reading, update_copy, update_reading_review,
+    abandon_reading,
+    add_copy,
+    add_work_genre,
+    add_wishlist,
+    collection_stats,
+    finish_reading,
+    get_copy,
+    list_copies,
+    list_genres,
+    list_reading_history,
+    list_reading_status,
+    list_wishlist,
+    remove_copy,
+    remove_wishlist,
+    remove_work_genre,
+    start_reading,
+    update_copy,
+    update_reading_review,
 )
 from bookcase_cli.transfer import export_collection, import_collection
 
@@ -156,21 +174,27 @@ def build_parser() -> argparse.ArgumentParser:
     series = commands.add_parser("series", help="manage locally curated book series")
     series_commands = series.add_subparsers(dest="series_command", required=True)
     sa = series_commands.add_parser("add", help="add a copy to a series")
-    sa.add_argument("copy_id", type=int); sa.add_argument("name")
+    sa.add_argument("copy_id", type=int)
+    sa.add_argument("name")
     sa.add_argument("--position", type=int)
     sr = series_commands.add_parser("remove", help="remove a copy from a series")
-    sr.add_argument("copy_id", type=int); sr.add_argument("name")
+    sr.add_argument("copy_id", type=int)
+    sr.add_argument("name")
     sl = series_commands.add_parser("list", help="list series or the works in one series")
-    sl.add_argument("--name"); sl.add_argument("--json", action="store_true")
+    sl.add_argument("--name")
+    sl.add_argument("--json", action="store_true")
 
     similar = commands.add_parser("similar", help="find books similar to an owned copy")
-    similar.add_argument("copy_id", type=int); similar.add_argument("--limit", type=int, default=10)
+    similar.add_argument("copy_id", type=int)
+    similar.add_argument("--limit", type=int, default=10)
     similar.add_argument("--json", action="store_true")
     bibliography = commands.add_parser("bibliography", help="search an author's bibliography")
-    bibliography.add_argument("author"); bibliography.add_argument("--limit", type=int, default=50)
+    bibliography.add_argument("author")
+    bibliography.add_argument("--limit", type=int, default=50)
     bibliography.add_argument("--json", action="store_true")
     recommend = commands.add_parser("recommend", help="recommend books based on your collection")
-    recommend.add_argument("--limit", type=int, default=10); recommend.add_argument("--json", action="store_true")
+    recommend.add_argument("--limit", type=int, default=10)
+    recommend.add_argument("--json", action="store_true")
 
     stats = commands.add_parser("stats", help="show collection and reading statistics")
     stats.add_argument("--year", type=int, help="year for completed-session count (defaults to current year)")
@@ -179,9 +203,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     scan = commands.add_parser("scan", help="scan an ISBN barcode and add the matching copy")
     scan.add_argument("barcode", nargs="?", help="barcode value; omit to read from the scanner/stdin")
-    scan.add_argument("--location"); scan.add_argument("--condition", choices=CONDITIONS, default="good")
-    scan.add_argument("--acquired-on"); scan.add_argument("--price")
-    scan.add_argument("--currency", default="INR"); scan.add_argument("--notes")
+    scan.add_argument("--location")
+    scan.add_argument("--condition", choices=CONDITIONS, default="good")
+    scan.add_argument("--acquired-on")
+    scan.add_argument("--price")
+    scan.add_argument("--currency", default="INR")
+    scan.add_argument("--notes")
 
     export_cmd = commands.add_parser("export", help="export collection data to CSV or JSON")
     export_cmd.add_argument("path", type=Path)
@@ -196,20 +223,28 @@ def build_parser() -> argparse.ArgumentParser:
                            help="apply the import; without this flag only show a dry-run preview")
 
     local = commands.add_parser("find", help="search the local collection using SQLite FTS5")
-    local.add_argument("query"); local.add_argument("--limit", type=int, default=25)
+    local.add_argument("query")
+    local.add_argument("--limit", type=int, default=25)
     local.add_argument("--json", action="store_true")
 
     loan = commands.add_parser("loan", help="manage lending and borrowing records")
     loan_commands = loan.add_subparsers(dest="loan_command", required=True)
     lend = loan_commands.add_parser("lend", help="lend an owned copy to someone")
-    lend.add_argument("copy_id", type=int); lend.add_argument("counterparty")
-    lend.add_argument("--date"); lend.add_argument("--due-date"); lend.add_argument("--notes")
+    lend.add_argument("copy_id", type=int)
+    lend.add_argument("counterparty")
+    lend.add_argument("--date")
+    lend.add_argument("--due-date")
+    lend.add_argument("--notes")
     borrow = loan_commands.add_parser("borrow", help="record a book borrowed from someone")
-    borrow.add_argument("title"); borrow.add_argument("counterparty")
-    borrow.add_argument("--author"); borrow.add_argument("--date")
-    borrow.add_argument("--due-date"); borrow.add_argument("--notes")
+    borrow.add_argument("title")
+    borrow.add_argument("counterparty")
+    borrow.add_argument("--author")
+    borrow.add_argument("--date")
+    borrow.add_argument("--due-date")
+    borrow.add_argument("--notes")
     loan_return = loan_commands.add_parser("return", help="mark a loan as returned")
-    loan_return.add_argument("loan_id", type=int); loan_return.add_argument("--date")
+    loan_return.add_argument("loan_id", type=int)
+    loan_return.add_argument("--date")
     loan_list = loan_commands.add_parser("list", help="list active or all loan records")
     loan_list.add_argument("--direction", choices=("lent","borrowed"))
     loan_list.add_argument("--all", action="store_true")
@@ -218,7 +253,8 @@ def build_parser() -> argparse.ArgumentParser:
     cover = commands.add_parser("cover", help="manage optional local cover-image caching")
     cover_commands = cover.add_subparsers(dest="cover_command", required=True)
     cover_cache = cover_commands.add_parser("cache", help="download one cover to the local cache")
-    cover_cache.add_argument("copy_id", type=int); cover_cache.add_argument("--directory", type=Path)
+    cover_cache.add_argument("copy_id", type=int)
+    cover_cache.add_argument("--directory", type=Path)
     cover_cache.add_argument("--max-bytes", type=int, default=20 * 1024 * 1024)
     cover_list = cover_commands.add_parser("list", help="list cached covers")
     cover_list.add_argument("--json", action="store_true")
@@ -538,17 +574,22 @@ def _dispatch(args: argparse.Namespace) -> int:
             print(f"Removed copy #{args.copy_id} from series {args.name!r}.")
             return 0
         rows=list_series(db,args.name)
-        if args.json: print(json.dumps(rows,ensure_ascii=False,indent=2))
+        if args.json:
+            print(json.dumps(rows, ensure_ascii=False, indent=2))
         elif args.name:
             _print_table(["Title","Author(s)","Position"],[[r["title"],r["authors"],r["position"]] for r in rows])
         else:
             _print_table(["Series","Works"],[[r["name"],r["works"]] for r in rows])
         return 0
     if args.command in {"similar","bibliography","recommend"}:
-        if not 1 <= args.limit <= 100: raise ValueError("--limit must be between 1 and 100.")
-        if args.command == "similar": results=similar_books(db,args.copy_id,args.limit)
-        elif args.command == "bibliography": results=author_bibliography(args.author,args.limit)
-        else: results=recommendations(db,args.limit)
+        if not 1 <= args.limit <= 100:
+            raise ValueError("--limit must be between 1 and 100.")
+        if args.command == "similar":
+            results = similar_books(db, args.copy_id, args.limit)
+        elif args.command == "bibliography":
+            results = author_bibliography(args.author, args.limit)
+        else:
+            results = recommendations(db, args.limit)
         _print_book_results(results,args.json)
         return 0
 
