@@ -266,6 +266,40 @@ def _collection_filters(
     return clauses, params
 
 
+def list_works(
+    db_path: str,
+    *,
+    author: str | None = None,
+    genre: str | None = None,
+    status: str | None = None,
+) -> list[sqlite3.Row]:
+    """List all bibliographic works, including works without physical copies."""
+    sql = """SELECT w.id AS work_id, w.title, w.first_published_year, w.reading_status,
+                    GROUP_CONCAT(DISTINCT a.name) AS authors,
+                    GROUP_CONCAT(DISTINCT g.name) AS genres,
+                    COUNT(DISTINCT e.id) AS editions,
+                    COUNT(DISTINCT c.id) AS copies,
+                    COUNT(DISTINCT rl.id) AS sessions,
+                    MAX(CASE WHEN rl.status='finished' THEN rl.finished_on END) AS last_finished,
+                    (SELECT ROUND(AVG(rating), 2) FROM reading_log r2
+                     WHERE r2.work_id=w.id AND r2.status='finished' AND r2.rating IS NOT NULL)
+                     AS average_rating
+             FROM works w
+             LEFT JOIN editions e ON e.work_id=w.id
+             LEFT JOIN copies c ON c.work_id=w.id
+             LEFT JOIN work_authors wa ON wa.work_id=w.id
+             LEFT JOIN authors a ON a.id=wa.author_id
+             LEFT JOIN work_genres wg ON wg.work_id=w.id
+             LEFT JOIN genres g ON g.id=wg.genre_id
+             LEFT JOIN reading_log rl ON rl.work_id=w.id"""
+    clauses, params = _collection_filters(author=author, genre=genre, status=status)
+    if clauses:
+        sql += " WHERE " + " AND ".join(clauses)
+    sql += " GROUP BY w.id ORDER BY w.title COLLATE NOCASE, w.id"
+    with database(db_path) as connection:
+        return list(connection.execute(sql, params))
+
+
 def list_copies(
     db_path: str,
     *,
