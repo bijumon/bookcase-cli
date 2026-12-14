@@ -53,12 +53,19 @@ uv run bookcase goodreads-import goodreads_library_export.csv --apply
 uv run bookcase goodreads-import goodreads_library_export.csv --apply --interactive
 
 # Explicitly replace the nested Goodreads source metadata on matched works
-uv run bookcase goodreads-import goodreads_library_export.csv --apply \\
+uv run bookcase goodreads-import goodreads_library_export.csv --apply \
   --overwrite-policy replace-goodreads-metadata
 ```
 
 Rows with unresolved duplicate/conflict candidates are skipped and included in the report. Re-running
 the same export associates Goodreads IDs with existing works rather than inserting duplicate works.
+
+Title/author similarity is advisory and never silently merges records. The interactive prompt lets
+you select one of the ranked works, create a separate work, or skip the row. The default
+fill-empty policy preserves existing Goodreads metadata; replace-goodreads-metadata replaces only
+the nested Goodreads metadata object, not Bookcase-managed fields. Goodreads exports provide a
+single Date Read value and a Read Count, not the dates of every reread: Bookcase imports the dated
+event it can identify and preserves Read Count as source metadata rather than inventing sessions.
 ### Version 0.4 — Collection utilities
 
 - Export/import collection records as CSV; export and restore full normalized collection data as JSON.
@@ -340,11 +347,3 @@ attribution guidance asks clients to credit CiNii, NDL, BAnQ, BnF, NLK, NCL, and
 ## License
 
 MIT. See `LICENSE`.
-
-Title/author similarity is advisory and never silently merges records. The interactive prompt lets
-you select one of the ranked works, create a separate work, or skip the row. The default
-fill-empty policy preserves existing Goodreads metadata; replace-goodreads-metadata replaces only
-the nested Goodreads metadata object, not Bookcase-managed fields. Goodreads exports provide a
-single Date Read value and a Read Count, not the dates of every reread: Bookcase imports the dated
-event it can identify and preserves Read Count as source metadata rather than inventing sessions.
-
