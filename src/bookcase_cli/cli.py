@@ -22,8 +22,8 @@ from bookcase_cli.discovery import (
     add_to_series, author_bibliography, list_series, recommendations,
     remove_from_series, similar_books,
 )
-from bookcase_cli.loans import borrow_book, lend_copy, list_loans, return_book
 from bookcase_cli.goodreads import apply_goodreads, preview_goodreads
+from bookcase_cli.loans import borrow_book, lend_copy, list_loans, return_book
 from bookcase_cli.local_search import search_local
 from bookcase_cli.repository import (
     abandon_reading, add_copy, add_work_genre, add_wishlist, collection_stats,
