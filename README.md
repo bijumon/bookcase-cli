@@ -29,6 +29,26 @@ records works offline.
 Version 0.2 intentionally does not include CSV import/export, barcode scanning, lending, recommendations,
 or cover downloads.
 
+### Goodreads import
+
+- Preview a Goodreads library CSV before changing the database.
+- Match previously imported books by Goodreads Book Id, then ISBN-13 / ISBN-10.
+- Detect duplicate Goodreads IDs and ISBNs in the export, ambiguous ISBN matches, and
+  title/author candidates that require manual review.
+- Apply unambiguous rows transactionally with a conservative fill-empty policy.
+- Preserve Goodreads-specific shelves, positions, private notes, and counts as source metadata.
+- Import catalogue works and editions only; Goodreads rows never create physical copies.
+
+The Goodreads importer is separate from the Bookcase CSV/JSON backup importer. Preview is the
+default; pass --apply to write changes:
+
+```bash
+uv run bookcase goodreads-import goodreads_library_export.csv
+uv run bookcase goodreads-import goodreads_library_export.csv --apply
+```
+
+Rows with unresolved duplicate/conflict candidates are skipped and included in the report. Re-running
+the same export associates Goodreads IDs with existing works rather than inserting duplicate works.
 ### Version 0.4 — Collection utilities
 
 - Export/import collection records as CSV; export and restore full normalized collection data as JSON.

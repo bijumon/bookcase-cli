@@ -24,6 +24,7 @@ from bookcase_cli.discovery import (
 )
 from bookcase_cli.loans import borrow_book, lend_copy, list_loans, return_book
 from bookcase_cli.local_search import search_local
+from bookcase_cli.goodreads import apply_goodreads, preview_goodreads
 from bookcase_cli.repository import (
     abandon_reading, add_copy, add_work_genre, add_wishlist, collection_stats,
     finish_reading, get_copy, list_copies, list_genres, list_reading_history,
@@ -188,6 +189,11 @@ def build_parser() -> argparse.ArgumentParser:
     import_cmd = commands.add_parser("import", help="import Bookcase CSV or JSON data")
     import_cmd.add_argument("path", type=Path)
     import_cmd.add_argument("--format", choices=("auto","csv","json"), default="auto")
+
+    goodreads = commands.add_parser("goodreads-import", help="preview or apply a Goodreads library CSV import")
+    goodreads.add_argument("path", type=Path)
+    goodreads.add_argument("--apply", action="store_true",
+                           help="apply the import; without this flag only show a dry-run preview")
 
     local = commands.add_parser("find", help="search the local collection using SQLite FTS5")
     local.add_argument("query"); local.add_argument("--limit", type=int, default=25)
@@ -567,6 +573,17 @@ def _dispatch(args: argparse.Namespace) -> int:
     if args.command == "import":
         count=import_collection(db,args.path,args.format)
         print(f"Imported {count} record(s) from {args.path}")
+        return 0
+    if args.command == "goodreads-import":
+        report = apply_goodreads(db, args.path) if args.apply else preview_goodreads(db, args.path)
+        print("Goodreads import " + ("applied" if args.apply else "preview (no changes made)"))
+        print(f"Records: {report['records']}")
+        for name, count in report["counts"].items():
+            print(f"{name.replace('_', ' ').title()}: {count}")
+        if not args.apply:
+            for item in report["actions"]:
+                if item["action"] not in {"new", "matched"}:
+                    print(f"  row {item['line']}: {item['action']} — {item['title']}")
         return 0
     if args.command == "find":
         rows=search_local(db,args.query,limit=args.limit)

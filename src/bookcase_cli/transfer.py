@@ -12,7 +12,7 @@ from bookcase_cli.database import database
 from bookcase_cli.repository import save_work
 
 JSON_TABLES = (
-    "works", "authors", "editions", "genres", "series",
+    "works", "external_ids", "authors", "editions", "genres", "series",
     "work_authors", "work_genres", "work_series", "copies",
     "reading_log", "wishlist", "loans",
 )

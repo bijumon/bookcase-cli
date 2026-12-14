@@ -32,7 +32,7 @@ def test_v1_database_migrates_without_losing_collection(tmp_path):
 
     initialize(path)
     with sqlite3.connect(path) as migrated:
-        assert migrated.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert migrated.execute("PRAGMA user_version").fetchone()[0] == 5
         assert migrated.execute(
             "SELECT title, reading_status FROM works WHERE id=4"
         ).fetchone() == ("Legacy Book", "unread")
@@ -42,7 +42,7 @@ def test_v1_database_migrates_without_losing_collection(tmp_path):
         tables = {
             row[0] for row in migrated.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
-        assert {"genres", "work_genres", "reading_log", "series", "work_series", "loans", "cover_cache"} <= tables
+        assert {"genres", "work_genres", "reading_log", "series", "work_series", "loans", "cover_cache", "external_ids"} <= tables
 
 
 
@@ -62,7 +62,7 @@ def test_v2_database_migrates_through_v4(tmp_path):
 
     initialize(path)
     with sqlite3.connect(path) as migrated:
-        assert migrated.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert migrated.execute("PRAGMA user_version").fetchone()[0] == 5
         assert migrated.execute("SELECT title FROM works WHERE id=12").fetchone() == (
             "Version Two Book",
         )
@@ -72,7 +72,7 @@ def test_v2_database_migrates_through_v4(tmp_path):
                 "SELECT name FROM sqlite_master WHERE type='table'"
             )
         }
-        assert {"series", "work_series", "loans", "cover_cache"} <= tables
+        assert {"series", "work_series", "loans", "cover_cache", "external_ids"} <= tables
 
 
 
@@ -90,7 +90,7 @@ def test_v3_database_migrates_to_v4(tmp_path):
         )
     initialize(path)
     with sqlite3.connect(path) as migrated:
-        assert migrated.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert migrated.execute("PRAGMA user_version").fetchone()[0] == 5
         assert migrated.execute("SELECT title FROM works WHERE id=5").fetchone() == ("Migration Book",)
         tables = {row[0] for row in migrated.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert {"loans", "cover_cache"} <= tables

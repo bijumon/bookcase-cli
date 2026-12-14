@@ -49,3 +49,4 @@ ignore = ["E501"]
 "src/bookcase_cli/migrations/002_reading_management.sql" = "bookcase_cli/migrations/002_reading_management.sql"
 "src/bookcase_cli/migrations/003_book_discovery.sql" = "bookcase_cli/migrations/003_book_discovery.sql"
 "src/bookcase_cli/migrations/004_collection_utilities.sql" = "bookcase_cli/migrations/004_collection_utilities.sql"
+"src/bookcase_cli/migrations/005_external_ids.sql" = "bookcase_cli/migrations/005_external_ids.sql"
