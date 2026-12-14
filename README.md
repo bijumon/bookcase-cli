@@ -34,9 +34,12 @@ or cover downloads.
 - Preview a Goodreads library CSV before changing the database.
 - Match previously imported books by Goodreads Book Id, then ISBN-13 / ISBN-10.
 - Detect duplicate Goodreads IDs and ISBNs in the export, ambiguous ISBN matches, and
-  title/author candidates that require manual review.
-- Apply unambiguous rows transactionally with a conservative fill-empty policy.
-- Preserve Goodreads-specific shelves, positions, private notes, and counts as source metadata.
+  ranked title/author candidates that require manual review.
+- Resolve candidate matches interactively, or explicitly choose to create a new work or skip a row.
+- Apply accepted rows transactionally with a conservative fill-empty policy by default.
+- Optionally replace only Goodreads source metadata; Bookcase-managed status and other metadata
+  remain untouched.
+- Preserve Goodreads-specific shelves, shelf positions, private notes, counts, and source dates.
 - Import catalogue works and editions only; Goodreads rows never create physical copies.
 
 The Goodreads importer is separate from the Bookcase CSV/JSON backup importer. Preview is the
@@ -45,6 +48,13 @@ default; pass --apply to write changes:
 ```bash
 uv run bookcase goodreads-import goodreads_library_export.csv
 uv run bookcase goodreads-import goodreads_library_export.csv --apply
+
+# Resolve title/author candidates during application
+uv run bookcase goodreads-import goodreads_library_export.csv --apply --interactive
+
+# Explicitly replace the nested Goodreads source metadata on matched works
+uv run bookcase goodreads-import goodreads_library_export.csv --apply \\
+  --overwrite-policy replace-goodreads-metadata
 ```
 
 Rows with unresolved duplicate/conflict candidates are skipped and included in the report. Re-running
@@ -330,3 +340,11 @@ attribution guidance asks clients to credit CiNii, NDL, BAnQ, BnF, NLK, NCL, and
 ## License
 
 MIT. See `LICENSE`.
+
+Title/author similarity is advisory and never silently merges records. The interactive prompt lets
+you select one of the ranked works, create a separate work, or skip the row. The default
+fill-empty policy preserves existing Goodreads metadata; replace-goodreads-metadata replaces only
+the nested Goodreads metadata object, not Bookcase-managed fields. Goodreads exports provide a
+single Date Read value and a Read Count, not the dates of every reread: Bookcase imports the dated
+event it can identify and preserves Read Count as source metadata rather than inventing sessions.
+
