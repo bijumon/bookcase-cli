@@ -55,6 +55,10 @@ def test_goodreads_preview_and_apply_are_repeatable(db_path, tmp_path):
         work = con.execute("SELECT reading_status, metadata_json FROM works").fetchone()
         assert work["reading_status"] == "read"
         assert "Keep this private" in work["metadata_json"]
+        assert json.loads(work["metadata_json"])["goodreads"]["shelf_positions"] == {
+            "own": 1,
+            "science-fiction": 2,
+        }
         assert con.execute("SELECT external_id FROM external_ids").fetchone()[0] == "22328"
         assert con.execute("SELECT rating FROM reading_log").fetchone()[0] == 4
 
