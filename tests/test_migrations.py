@@ -32,7 +32,7 @@ def test_v1_database_migrates_without_losing_collection(tmp_path):
 
     initialize(path)
     with sqlite3.connect(path) as migrated:
-        assert migrated.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert migrated.execute("PRAGMA user_version").fetchone()[0] == 4
         assert migrated.execute(
             "SELECT title, reading_status FROM works WHERE id=4"
         ).fetchone() == ("Legacy Book", "unread")
@@ -42,11 +42,11 @@ def test_v1_database_migrates_without_losing_collection(tmp_path):
         tables = {
             row[0] for row in migrated.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
-        assert {"genres", "work_genres", "reading_log", "series", "work_series"} <= tables
+        assert {"genres", "work_genres", "reading_log", "series", "work_series", "loans", "cover_cache"} <= tables
 
 
 
-def test_v2_database_migrates_to_v3(tmp_path):
+def test_v2_database_migrates_through_v4(tmp_path):
     path = tmp_path / "v2.sqlite3"
     with sqlite3.connect(path) as connection:
         connection.executescript(
@@ -62,7 +62,7 @@ def test_v2_database_migrates_to_v3(tmp_path):
 
     initialize(path)
     with sqlite3.connect(path) as migrated:
-        assert migrated.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert migrated.execute("PRAGMA user_version").fetchone()[0] == 4
         assert migrated.execute("SELECT title FROM works WHERE id=12").fetchone() == (
             "Version Two Book",
         )
@@ -72,4 +72,25 @@ def test_v2_database_migrates_to_v3(tmp_path):
                 "SELECT name FROM sqlite_master WHERE type='table'"
             )
         }
-        assert {"series", "work_series"} <= tables
+        assert {"series", "work_series", "loans", "cover_cache"} <= tables
+
+
+
+def test_v3_database_migrates_to_v4(tmp_path):
+    path = tmp_path / "v3.sqlite3"
+    with sqlite3.connect(path) as connection:
+        connection.executescript(
+            """
+            CREATE TABLE works (id INTEGER PRIMARY KEY, title TEXT NOT NULL);
+            CREATE TABLE copies (id INTEGER PRIMARY KEY, work_id INTEGER NOT NULL);
+            INSERT INTO works (id,title) VALUES (5,'Migration Book');
+            INSERT INTO copies (id,work_id) VALUES (7,5);
+            PRAGMA user_version=3;
+            """
+        )
+    initialize(path)
+    with sqlite3.connect(path) as migrated:
+        assert migrated.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert migrated.execute("SELECT title FROM works WHERE id=5").fetchone() == ("Migration Book",)
+        tables = {row[0] for row in migrated.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert {"loans", "cover_cache"} <= tables

@@ -14,32 +14,23 @@ from pathlib import Path
 from typing import Any
 
 from bookcase_cli import __version__
+from bookcase_cli.barcode import normalize_isbn_barcode
 from bookcase_cli.catalogue import CatalogueError, lookup_isbn, search_books
+from bookcase_cli.covers import cache_cover, clear_cached_covers, list_cached_covers
+from bookcase_cli.database import default_database_path, initialize
 from bookcase_cli.discovery import (
     add_to_series, author_bibliography, list_series, recommendations,
     remove_from_series, similar_books,
 )
-from bookcase_cli.database import default_database_path, initialize
+from bookcase_cli.loans import borrow_book, lend_copy, list_loans, return_book
+from bookcase_cli.local_search import search_local
 from bookcase_cli.repository import (
-    abandon_reading,
-    add_copy,
-    add_work_genre,
-    add_wishlist,
-    collection_stats,
-    finish_reading,
-    get_copy,
-    list_copies,
-    list_genres,
-    list_reading_history,
-    list_reading_status,
-    list_wishlist,
-    remove_copy,
-    remove_wishlist,
-    remove_work_genre,
-    start_reading,
-    update_copy,
-    update_reading_review,
+    abandon_reading, add_copy, add_work_genre, add_wishlist, collection_stats,
+    finish_reading, get_copy, list_copies, list_genres, list_reading_history,
+    list_reading_status, list_wishlist, remove_copy, remove_wishlist,
+    remove_work_genre, start_reading, update_copy, update_reading_review,
 )
+from bookcase_cli.transfer import export_collection, import_collection
 
 CONDITIONS = ("new", "like_new", "good", "fair", "poor", "unknown")
 READING_STATUSES = ("unread", "reading", "read", "abandoned")
@@ -183,6 +174,51 @@ def build_parser() -> argparse.ArgumentParser:
     stats = commands.add_parser("stats", help="show collection and reading statistics")
     stats.add_argument("--year", type=int, help="year for completed-session count (defaults to current year)")
     stats.add_argument("--json", action="store_true")
+
+
+    scan = commands.add_parser("scan", help="scan an ISBN barcode and add the matching copy")
+    scan.add_argument("barcode", nargs="?", help="barcode value; omit to read from the scanner/stdin")
+    scan.add_argument("--location"); scan.add_argument("--condition", choices=CONDITIONS, default="good")
+    scan.add_argument("--acquired-on"); scan.add_argument("--price")
+    scan.add_argument("--currency", default="INR"); scan.add_argument("--notes")
+
+    export_cmd = commands.add_parser("export", help="export collection data to CSV or JSON")
+    export_cmd.add_argument("path", type=Path)
+    export_cmd.add_argument("--format", choices=("auto","csv","json"), default="auto")
+    import_cmd = commands.add_parser("import", help="import Bookcase CSV or JSON data")
+    import_cmd.add_argument("path", type=Path)
+    import_cmd.add_argument("--format", choices=("auto","csv","json"), default="auto")
+
+    local = commands.add_parser("find", help="search the local collection using SQLite FTS5")
+    local.add_argument("query"); local.add_argument("--limit", type=int, default=25)
+    local.add_argument("--json", action="store_true")
+
+    loan = commands.add_parser("loan", help="manage lending and borrowing records")
+    loan_commands = loan.add_subparsers(dest="loan_command", required=True)
+    lend = loan_commands.add_parser("lend", help="lend an owned copy to someone")
+    lend.add_argument("copy_id", type=int); lend.add_argument("counterparty")
+    lend.add_argument("--date"); lend.add_argument("--due-date"); lend.add_argument("--notes")
+    borrow = loan_commands.add_parser("borrow", help="record a book borrowed from someone")
+    borrow.add_argument("title"); borrow.add_argument("counterparty")
+    borrow.add_argument("--author"); borrow.add_argument("--date")
+    borrow.add_argument("--due-date"); borrow.add_argument("--notes")
+    loan_return = loan_commands.add_parser("return", help="mark a loan as returned")
+    loan_return.add_argument("loan_id", type=int); loan_return.add_argument("--date")
+    loan_list = loan_commands.add_parser("list", help="list active or all loan records")
+    loan_list.add_argument("--direction", choices=("lent","borrowed"))
+    loan_list.add_argument("--all", action="store_true")
+    loan_list.add_argument("--json", action="store_true")
+
+    cover = commands.add_parser("cover", help="manage optional local cover-image caching")
+    cover_commands = cover.add_subparsers(dest="cover_command", required=True)
+    cover_cache = cover_commands.add_parser("cache", help="download one cover to the local cache")
+    cover_cache.add_argument("copy_id", type=int); cover_cache.add_argument("--directory", type=Path)
+    cover_cache.add_argument("--max-bytes", type=int, default=20 * 1024 * 1024)
+    cover_list = cover_commands.add_parser("list", help="list cached covers")
+    cover_list.add_argument("--json", action="store_true")
+    cover_clear = cover_commands.add_parser("clear", help="remove cached cover files")
+    cover_clear.add_argument("copy_id", nargs="?", type=int)
+    cover_clear.add_argument("--directory", type=Path)
 
     return parser
 
@@ -508,6 +544,93 @@ def _dispatch(args: argparse.Namespace) -> int:
         elif args.command == "bibliography": results=author_bibliography(args.author,args.limit)
         else: results=recommendations(db,args.limit)
         _print_book_results(results,args.json)
+        return 0
+
+
+    if args.command == "scan":
+        raw = args.barcode if args.barcode is not None else input("Scan ISBN barcode: ")
+        isbn = normalize_isbn_barcode(raw)
+        record = lookup_isbn(isbn)
+        price_minor, currency = _format_price(args.price, args.currency)
+        _, copy_id = add_copy(
+            db,record,condition=args.condition,location=args.location,
+            acquired_on=_valid_date(args.acquired_on),purchase_price_minor=price_minor,
+            purchase_currency=currency,notes=args.notes,
+        )
+        print(f"Scanned {isbn}; added copy #{copy_id}: {record['title']}")
+        return 0
+
+    if args.command == "export":
+        output=export_collection(db,args.path,args.format)
+        print(f"Exported collection to {output}")
+        return 0
+    if args.command == "import":
+        count=import_collection(db,args.path,args.format)
+        print(f"Imported {count} record(s) from {args.path}")
+        return 0
+    if args.command == "find":
+        rows=search_local(db,args.query,limit=args.limit)
+        if args.json:
+            print(json.dumps(rows,ensure_ascii=False,indent=2))
+        else:
+            _print_table(
+                ["Work","Title","Author(s)","Genres","Year","Status"],
+                [[r["work_id"],r["title"],r["authors"],r["genres"],
+                  r["first_published_year"],r["reading_status"]] for r in rows],
+            )
+            print(f"{len(rows)} result(s).")
+        return 0
+
+    if args.command == "loan":
+        if args.loan_command in {"lend","borrow","return"}:
+            today=_valid_date(args.date,default_today=True)
+        else:
+            today=None
+        due=_valid_date(args.due_date) if args.loan_command in {"lend","borrow"} else None
+        if due and today and due < today:
+            raise ValueError("Due date cannot be earlier than the loan date.")
+        if args.loan_command == "lend":
+            loan_id=lend_copy(db,args.copy_id,args.counterparty,today,due_on=due,notes=args.notes)
+            print(f"Recorded loan #{loan_id}: copy #{args.copy_id} lent to {args.counterparty}.")
+            return 0
+        if args.loan_command == "borrow":
+            loan_id=borrow_book(db,args.title,args.counterparty,today,author=args.author,
+                                due_on=due,notes=args.notes)
+            print(f"Recorded borrowed book #{loan_id}: {args.title}.")
+            return 0
+        if args.loan_command == "return":
+            if not return_book(db,args.loan_id,today):
+                raise ValueError(f"Active loan #{args.loan_id} was not found.")
+            print(f"Marked loan #{args.loan_id} returned.")
+            return 0
+        rows=list_loans(db,direction=args.direction,active_only=not args.all)
+        if args.json:
+            print(json.dumps([dict(r) for r in rows],ensure_ascii=False,indent=2))
+        else:
+            _print_table(
+                ["ID","Type","Title","Person","Started","Due","Returned","Copy"],
+                [[r["id"],r["direction"],r["title"],r["counterparty"],r["started_on"],
+                  r["due_on"],r["returned_on"],r["copy_id"]] for r in rows],
+            )
+        return 0
+
+    if args.command == "cover":
+        if args.cover_command == "cache":
+            result=cache_cover(db,args.copy_id,cache_dir=args.directory,max_bytes=args.max_bytes)
+            print(f"Cached cover for {result['title']}: {result['path']}")
+            return 0
+        if args.cover_command == "list":
+            rows=list_cached_covers(db)
+            if args.json:
+                print(json.dumps(rows,ensure_ascii=False,indent=2))
+            else:
+                _print_table(
+                    ["Title","Path","Type","Bytes"],
+                    [[r["title"],r["local_path"],r["content_type"],r["size_bytes"]] for r in rows],
+                )
+            return 0
+        count=clear_cached_covers(db,args.copy_id,cache_dir=args.directory)
+        print(f"Cleared {count} cached cover(s).")
         return 0
 
     if args.command == "stats":

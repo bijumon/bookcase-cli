@@ -1,4 +1,4 @@
-# Changelog
+# Changelog\n\n## 0.4.0\n\n- Add CSV collection import/export and normalized JSON backup/restore.\n- Add ISBN-10/Bookland EAN-13 barcode entry.\n- Track lending and borrowing records, including due and return dates.\n- Add optional SQLite FTS5 local full-text search.\n- Add explicit size-limited local cover-image caching.\n- Add a v3-to-v4 SQLite migration.\n
 
 ## 0.2.0
 
