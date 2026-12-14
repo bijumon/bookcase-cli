@@ -29,6 +29,18 @@ records works offline.
 Version 0.2 intentionally does not include CSV import/export, barcode scanning, lending, recommendations,
 or cover downloads.
 
+### Version 0.4 — Collection utilities
+
+- Export/import collection records as CSV; export and restore full normalized collection data as JSON.
+- Add a book by scanning an ISBN barcode with a terminal-compatible USB scanner.
+- Track books lent to others and borrowed from others, including due and return dates.
+- Search local titles, descriptions, authors, and genres using SQLite FTS5 when available.
+- Optionally cache cover images on disk; downloads occur only when explicitly requested.
+
+CSV import merges physical-copy rows. JSON restore preserves IDs and relationships and requires an
+empty destination database. Cover cache files are machine-local and are not included in exports.
+FTS5 depends on the SQLite features included in the Python build.
+
 ### Version 0.3 — Book discovery
 
 - Manage named series and optional sequence numbers for owned works.
@@ -42,7 +54,7 @@ Series are curated locally. Catalogue discovery requires network access; recomme
 
 - Python 3.11 or newer
 - [uv](https://docs.astral.sh/uv/)
-- Internet access only for `search`, `lookup`, `add`, and `wishlist add`
+- Internet access for Shelf catalogue lookups/searches and for explicitly downloading cover images
 
 SQLite is included with Python. Shelf does not require an API key. The `bookinfo` package handles its
 own HTTP requests and retries. Genre tags are imported from Shelf work records when available; local
@@ -80,7 +92,7 @@ BOOKCASE_DB=./library.sqlite3 uv run bookcase list
 ```
 
 The database schema is versioned with `PRAGMA user_version`. Existing v0.1 databases are upgraded
-automatically when a v0.2 command opens them. Back up the SQLite file before major upgrades as a
+automatically when a newer command opens them. Migrations preserve existing collection records. Back up the SQLite file before major upgrades as a
 normal precaution.
 
 ## Commands
@@ -181,6 +193,72 @@ uv run bookcase recommend --limit 10
 
 Series associations are attached to works, so all physical copies share membership.
 
+
+### CSV and JSON import/export
+
+```bash
+uv run bookcase export ./collection.csv
+uv run bookcase import ./collection.csv
+
+# JSON preserves all local records and is restored into an empty database.
+uv run bookcase export ./library.json
+uv run bookcase --db ./restored.sqlite3 import ./library.json
+```
+
+CSV is spreadsheet-friendly and imports physical-copy rows, including bibliographic metadata and
+current reading status. JSON is the full-fidelity backup format: it preserves IDs and relationships
+for works, editions, copies, reading sessions, genres, wishlist, series, and loans. It refuses to
+restore into a populated database. Cached image files are not included.
+
+### ISBN barcode entry
+
+A USB barcode scanner that types decoded characters into the terminal works as keyboard input.
+Run without a value to scan interactively, or pass/pipeline the barcode:
+
+```bash
+uv run bookcase scan
+uv run bookcase scan 9780441013593
+printf '%s\\n' '9780441013593' | uv run bookcase scan
+```
+
+Bookland EAN-13 (978/979) and ISBN-10 values are validated before Shelf lookup. This uses terminal
+scanner input rather than camera-based scanning.
+
+### Lending and borrowing
+
+```bash
+uv run bookcase loan lend 1 "Alex" --due-date 2027-01-15
+uv run bookcase loan borrow "A borrowed title" "Morgan" --author "A. Writer"
+uv run bookcase loan list
+uv run bookcase loan list --direction lent --all
+uv run bookcase loan return 1
+```
+
+Lent books are linked to owned copies and the same copy cannot have multiple active loans.
+Borrowed books are tracked separately and do not become owned copies.
+
+### Local full-text search
+
+```bash
+uv run bookcase find "clockwork garden"
+uv run bookcase find "Ada Example" --json
+```
+
+Search is local/offline and covers titles, subtitles, descriptions, authors, and genres. It requires
+SQLite FTS5 support; when unavailable, other Bookcase features continue to work.
+
+### Optional cover-image cache
+
+```bash
+uv run bookcase cover cache 1
+uv run bookcase cover list
+uv run bookcase cover clear 1
+```
+
+Downloads are explicit, HTTPS-only, and limited to 20 MiB by default. Files are stored under
+`$XDG_CACHE_HOME/bookcase/covers` or `~/.cache/bookcase/covers`. Use `--directory` for a custom
+location.
+
 ### Statistics and wishlist
 
 ```bash
@@ -206,7 +284,7 @@ Wishlist priorities range from 1 (highest) to 5 (lowest). Prices are stored as i
 - `copies`: individual physical copies and user-maintained ownership details.
 - `genres` / `work_genres`: imported Shelf tags and user-managed genre associations.
 - `reading_log`: dated reading sessions, status, rating, and review; supports rereads.
-- `wishlist`: desired works/editions, priority, and notes.\n- `series` / `work_series`: local series names, work membership, and optional sequence order.
+- `wishlist`: desired works/editions, priority, and notes.\n- `series` / `work_series`: local series names, work membership, and optional sequence order.\n- `loans`: lent/borrowed transactions, dates, counterparties, and returns.\n- `cover_cache`: local cover-file metadata (not included in exports).\n- `works_fts`: optional FTS5 index maintained by SQLite triggers.
 
 A work can have many editions, and an edition can have many physical copies. ISBNs are unique when
 present, but an edition without an ISBN can still be stored. Removing an owned copy does not delete

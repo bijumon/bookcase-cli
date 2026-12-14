@@ -16,3 +16,17 @@ def test_price_conversion():
 def test_rejects_invalid_price(value):
     with pytest.raises(ValueError):
         _format_price(value, "INR")
+
+
+def test_v04_commands_are_registered():
+    parser = build_parser()
+    scan = parser.parse_args(["scan", "9780441013593"])
+    assert scan.command == "scan"
+    export = parser.parse_args(["export", "library.json"])
+    assert export.command == "export"
+    loans = parser.parse_args(["loan", "list", "--all"])
+    assert loans.command == "loan"
+    assert loans.loan_command == "list"
+    covers = parser.parse_args(["cover", "clear"])
+    assert covers.command == "cover"
+    assert covers.cover_command == "clear"
