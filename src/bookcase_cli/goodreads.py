@@ -356,7 +356,14 @@ def _merge_goodreads_metadata(
         metadata["goodreads"] = dict(incoming)
     else:
         for key, value in incoming.items():
-            if current.get(key) in (None, "", [], {}):
+            if key == "shelf_positions" and isinstance(value, dict):
+                positions = current.get(key)
+                if not isinstance(positions, dict):
+                    positions = {}
+                for shelf, position in value.items():
+                    positions.setdefault(shelf, position)
+                current[key] = positions
+            elif current.get(key) in (None, "", [], {}):
                 current[key] = value
         metadata["goodreads"] = current
     return json.dumps(metadata, ensure_ascii=False)
