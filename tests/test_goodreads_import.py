@@ -171,21 +171,25 @@ def test_interactive_candidate_resolution_accepts_selection(db_path, tmp_path):
     write_export(path, [row(**{"Book Id": "779", "ISBN": "", "ISBN13": ""})])
     with database(db_path) as con:
         cur = con.execute("INSERT INTO works(title) VALUES('Neuromancer')")
-        work_id = cur.lastrowid
+        first_work_id = cur.lastrowid
+        second = con.execute("INSERT INTO works(title) VALUES('Neuromancer')")
+        second_work_id = second.lastrowid
         con.execute("INSERT INTO authors(name) VALUES('William Gibson')")
         author_id = con.execute(
             "SELECT id FROM authors WHERE name='William Gibson'"
         ).fetchone()[0]
-        con.execute(
-            "INSERT INTO work_authors(work_id,author_id) VALUES(?,?)",
-            (work_id, author_id),
-        )
+        for candidate_id in (first_work_id, second_work_id):
+            con.execute(
+                "INSERT INTO work_authors(work_id,author_id) VALUES(?,?)",
+                (candidate_id, author_id),
+            )
     preview = preview_goodreads(db_path, path)
-    answers = iter(["1"])
+    assert len(preview["actions"][0]["candidates"]) == 2
+    answers = iter(["2"])
     resolutions = resolve_goodreads_interactively(
         preview, input_fn=lambda _prompt: next(answers), output_fn=lambda _message: None
     )
-    assert resolutions == {2: work_id}
+    assert resolutions == {2: second_work_id}
 
 
 def test_goodreads_overwrite_policy_only_replaces_source_metadata(db_path, tmp_path):
@@ -203,6 +207,7 @@ def test_goodreads_overwrite_policy_only_replaces_source_metadata(db_path, tmp_p
                     "goodreads": {
                         "shelves": ["old-shelf"],
                         "private_notes": "old note",
+                        "shelf_positions": {"own": 99},
                     },
                 }),
             ),
@@ -222,6 +227,10 @@ def test_goodreads_overwrite_policy_only_replaces_source_metadata(db_path, tmp_p
         )
         assert metadata["goodreads"]["shelves"] == ["old-shelf"]
         assert metadata["goodreads"]["private_notes"] == "old note"
+        assert metadata["goodreads"]["shelf_positions"] == {
+            "own": 99,
+            "science-fiction": 2,
+        }
         assert metadata["local"] == "preserve"
         assert con.execute(
             "SELECT reading_status FROM works WHERE id=?", (work_id,)
@@ -238,6 +247,10 @@ def test_goodreads_overwrite_policy_only_replaces_source_metadata(db_path, tmp_p
         )
         assert metadata["goodreads"]["shelves"] == ["own", "science-fiction"]
         assert metadata["goodreads"]["private_notes"] == "Keep this private"
+        assert metadata["goodreads"]["shelf_positions"] == {
+            "own": 1,
+            "science-fiction": 2,
+        }
         assert metadata["local"] == "preserve"
 
 
