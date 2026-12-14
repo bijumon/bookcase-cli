@@ -412,7 +412,9 @@ def apply_goodreads(
     preview = preview_goodreads(db_path, path)
     actions = {item["line"]: item for item in preview["actions"]}
     resolutions = resolutions or {}
-    result = dict(preview["counts"])
+    # Keep the preview report shape for CLI consumers while retaining
+    # flat counters for callers that already use the apply result directly.
+    result = {**preview, **preview["counts"]}
     result.update({
         "updated": 0,
         "resolved": 0,
