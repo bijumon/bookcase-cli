@@ -1,11 +1,12 @@
 """SQLite database setup, schema migrations, and connection helpers."""
 from __future__ import annotations
+
 import os
 import sqlite3
 from contextlib import contextmanager
 from importlib.resources import files
 from pathlib import Path
-from typing import Iterator
+from collections.abc import Iterator
 
 SCHEMA_VERSION = 5
 
